@@ -36,10 +36,3 @@ export const optionalText = (max: number) =>
     .max(max, `Največ ${max} znakov.`)
     .optional()
     .transform((v) => (v ? v : null));
-
-export const minutesField = (label: string, min: number, max: number) =>
-  z.coerce
-    .number({ error: `${label}: vpišite število minut.` })
-    .int(`${label}: cele minute.`)
-    .min(min, `${label}: najmanj ${min} min.`)
-    .max(max, `${label}: največ ${max} min.`);
