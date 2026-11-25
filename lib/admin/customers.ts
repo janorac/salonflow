@@ -17,14 +17,22 @@ export type CustomerInput = z.input<typeof customerInput>;
 
 export const customerPatchInput = customerInput.partial();
 
-export interface CustomerRow {
+/** API/DTO shape (camelCase, like every other Admin API response). */
+export interface CustomerDto {
   id: string;
-  first_name: string;
-  last_name: string;
+  firstName: string;
+  lastName: string;
   phone: string | null;
   email: string | null;
-  notes?: string | null;
 }
+
+const toCustomerDto = (r: Record<string, unknown>): CustomerDto => ({
+  id: r.id as string,
+  firstName: r.first_name as string,
+  lastName: r.last_name as string,
+  phone: (r.phone as string | null) ?? null,
+  email: (r.email as string | null) ?? null,
+});
 
 function toRow(v: Partial<z.infer<typeof customerInput>>) {
   const row: Record<string, unknown> = {};
@@ -55,7 +63,7 @@ export async function listCustomers(ctx: AdminContext, opts: { q?: string; limit
   for (const f of customerSearchFilters(opts.q ?? "")) query = query.or(f);
   const { data, count, error } = await query;
   if (error) return failure(fromDbError(error));
-  return success({ customers: (data ?? []) as CustomerRow[], total: count ?? 0 });
+  return success({ customers: (data ?? []).map((r) => toCustomerDto(r as Record<string, unknown>)), total: count ?? 0 });
 }
 
 /**
@@ -110,7 +118,32 @@ export async function getCustomer(ctx: AdminContext, id: string) {
   ]);
   if (error) return failure(fromDbError(error));
   if (!customer) return failure(ERRORS.notFound("Stranka ne obstaja."));
-  return success({ customer, servicePreferences: summary ?? [], history: history ?? [], totalAppointments: count ?? 0 });
+  type SummaryRow = {
+    service_id: string; service_name: string; default_duration_minutes: number; default_buffer_minutes: number;
+    custom_duration_minutes: number | null; custom_buffer_minutes: number | null; visit_count: number; avg_actual_minutes: number | null;
+  };
+  type HistoryRow = {
+    id: string; start_at: string; status: string; price_cents: number; service: { name: string } | null;
+    visit: { actual_duration_minutes: number; final_price_cents: number }[] | { actual_duration_minutes: number; final_price_cents: number } | null;
+  };
+  const c = customer as Record<string, unknown>;
+  return success({
+    customer: { ...toCustomerDto(c), notes: (c.notes as string | null) ?? null, marketingConsent: Boolean(c.marketing_consent), createdAt: c.created_at as string },
+    servicePreferences: ((summary ?? []) as SummaryRow[]).map((p) => ({
+      serviceId: p.service_id, serviceName: p.service_name,
+      defaultDurationMinutes: p.default_duration_minutes, defaultBufferMinutes: p.default_buffer_minutes,
+      customDurationMinutes: p.custom_duration_minutes, customBufferMinutes: p.custom_buffer_minutes,
+      visitCount: p.visit_count, averageActualMinutes: p.avg_actual_minutes,
+    })),
+    history: ((history ?? []) as unknown as HistoryRow[]).map((h) => {
+      const v = Array.isArray(h.visit) ? h.visit[0] : h.visit;
+      return {
+        id: h.id, startAt: h.start_at, status: h.status, priceCents: h.price_cents, serviceName: h.service?.name ?? null,
+        visit: v ? { actualDurationMinutes: v.actual_duration_minutes, finalPriceCents: v.final_price_cents } : null,
+      };
+    }),
+    totalAppointments: count ?? 0,
+  });
 }
 
 const preferenceInput = z.object({

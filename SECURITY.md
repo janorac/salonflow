@@ -1,49 +1,78 @@
 # SalonFlow – varnost
 
-## Model groženj (MVP)
+Stanje: po tehnični reviziji pred Fazo 6 (2026-11-25). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
 
-| Grožnja | Zaščita |
-|---|---|
-| Uporabnik salona A bere/piše podatke salona B | RLS na vseh zasebnih tabelah (`is_salon_member`, `has_salon_role`); sestavljeni FK `(salon_id, id)`; SECURITY DEFINER funkcije same preverijo vlogo z `auth.uid()` |
-| Anonimni obiskovalec bere stranke/rezervacije | `anon` nima pravic na zasebnih tabelah (REVOKE ALL); javni RPC-ji izvršljivi le za `service_role` in vračajo samo zasedene intervale brez osebnih podatkov |
-| Ponarejena cena/trajanje/status iz brskalnika | Tabela `appointments` nima INSERT/UPDATE/DELETE za `authenticated`; vse spremembe prek funkcij, ki ceno in trajanje preberejo iz `services`/`customer_service_preferences` |
-| Uporabnik si poviša vlogo | `salon_memberships` brez pisalnih pravic za `authenticated`; člane dodaja le funkcija z vlogo `owner` |
-| Dvojna rezervacija (race) | Zaklep vrstice frizerja + exclusion constraint |
-| Podvojen POST | `idempotency_key` |
-| Ugibanje povezave za odpoved | 32 bajtov naključnega žetona, v bazi samo SHA-256; enaka napaka za neveljaven/že odpovedan termin |
-| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` samo v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_` |
-| Javni RPC s spoofanim telefonom pridobi posebne nastavitve stranke | Javno naročanje vedno uporabi privzeto trajanje (`use_customer_preferences = false`) in ne prepiše obstoječega profila stranke |
-| Zloraba javnega obrazca | Rate limiting po IP + salonu na `POST /bookings` in `/cancel` (Faza 6); Zod validacija; omejitev dolžine polj tudi v bazi (CHECK) |
-| CSRF na Admin API | Pisalne zahteve s piškotkom morajo imeti `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF |
-| Predpomnjenje zasebnih odgovorov | API odgovori `Cache-Control: no-store`; Route Handlerji vedno ob zahtevi (`connection()`) |
-| Zloraba API telesa | JSON ≤ 64 KB, `Content-Type` obvezen, Zod validacija vseh polj; cena/trajanje nista sprejeta od odjemalca |
-| XSS | React escaping; brez `dangerouslySetInnerHTML`; e-poštne predloge escapajo vse vrednosti |
-| SQL injection | Samo parametrizirani klici supabase-js/RPC; `search_path = ''` v SECURITY DEFINER funkcijah |
+> Lokalni testi (unit, SQL na PostgreSQL 16 s posnemanimi Supabase vlogami, HTTP/UI testi proti posnemanemu Supabase) **ne dokazujejo produkcijske varnosti**. Pred produkcijo je obvezen pregled na pravem Supabase projektu (glej kontrolni seznam).
 
-## Pravice po vlogah
+## Model groženj in zaščite
+
+| Grožnja | Zaščita (implementirano) | Test |
+|---|---|---|
+| Uporabnik salona A bere/piše podatke salona B | RLS na vseh tabelah (`is_salon_member`, `has_salon_role`); sestavljeni FK `(salon_id, id)`; SECURITY DEFINER funkcije preverijo vlogo z `auth.uid()` | SQL 10/20/30/40/50 |
+| Član dveh salonov premakne zapis v drug salon | Sprožilec `prevent_tenant_change` na 14 tabelah: `salon_id` in `id` sta nespremenljiva (RLS `WITH CHECK` tega sam ne prepreči) | SQL 50 |
+| Anonimni obiskovalec bere stranke/rezervacije | `anon` nima nobene pravice na tabelah in funkcijah v `public` (preverjeno v katalogu) | SQL 10, 50 |
+| Ponarejena cena/trajanje/status | `appointments`, `visits`, `notification_outbox`, `audit_logs`, `salon_memberships` niso neposredno zapisljive za `authenticated`; cena in trajanje se vedno prebereta iz `services`/`customer_service_preferences` v bazi; odjemalec ju ne more poslati | SQL 10, 50; unit |
+| Nedovoljene spremembe statusa | Stroga pravila prehodov: `confirmed → in_progress / no_show (šele po začetku)`, `in_progress → confirmed`; `completed`, `cancelled`, `no_show` so končni | SQL 50 |
+| Uporabnik si poviša vlogo | `salon_memberships` brez pisalnih pravic za `authenticated`. **Upravljanje članov še ne obstaja** (člane je trenutno mogoče dodati le prek SQL/`service_role`) | SQL 10 |
+| Dvojna rezervacija (race) | Zaklep vrstice frizerja v vseh funkcijah, ki spreminjajo čas (enoten vrstni red: frizer → termin) + exclusion constraint | `concurrency.sh` (10 vzporednih → 1) |
+| Podvojena zahteva / sočasni zahtevi z istim ključem | `idempotency_key` (unikaten po salonu); preverjanje pod zaklepom; `unique_violation` na ključu vrne obstoječo rezervacijo; `lib/booking` ob neuspešnem predpreverjanju ponovno preveri ključ | `concurrency.sh` (8 vzporednih → 1 termin, 1 stranka, isti id), unit, API |
+| Osirotele stranke ob neuspešni rezervaciji | Nova stranka + rezervacija v eni transakciji (`admin_create_appointment_new_customer`) | SQL 50, unit, API |
+| Ugibanje povezave za odpoved | 32 bajtov naključnega žetona, v bazi samo SHA-256; enaka napaka za neveljaven/že odpovedan termin | SQL 10 |
+| Zloraba SECURITY DEFINER | Vse imajo `search_path = ''`, popolnoma kvalificirana imena; notranje funkcije `_*` niso izvršljive za `authenticated`; `public_*` in outbox le `service_role` (preverjeno v katalogu) | SQL 50 |
+| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; trenutno še nikjer uporabljen | pregled kode |
+| CSRF – Admin API | Pisalne zahteve s piškotkom zahtevajo `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF | API |
+| CSRF – Server Actions | Vgrajena zaščita Next.js (primerjava `Origin` in `Host`) | – (zanašamo se na ogrodje) |
+| Napačen/tuj salon v `X-Salon-Id` | Uporabi se samo salon, katerega član je uporabnik; sicer `403 no_salon` | API |
+| Predpomnjenje zasebnih odgovorov | `Cache-Control: no-store`; Route Handlerji se vedno izvedejo ob zahtevi (`connection()`) | API |
+| Zloraba API telesa | JSON ≤ 64 KB, `Content-Type` obvezen, Zod validacija | API |
+| Uhajanje internih napak | Neznane napake → `500` s splošnim sporočilom; podrobnosti le v strežniškem logu | unit |
+| Realtime razkrije podatke | Zasebni broadcast kanal `salon:<id>:calendar` s sporočili samo `{table, op, id}`; branje dovoli RLS na `realtime.messages` (`calendar_topic_allowed`) le članom salona; odjemalci ne morejo pošiljati (ni INSERT politike) | SQL 30 (emulacija) |
+| XSS | React escaping; brez `dangerouslySetInnerHTML` | pregled kode |
+| SQL injection | Samo parametrizirani klici supabase-js/RPC; iskalni filtri PostgREST so očiščeni posebnih znakov (`lib/customers/search.ts`) | unit |
+
+## Pravice po vlogah (dejansko stanje)
 
 | Vir | owner | manager | employee |
 |---|---|---|---|
-| Profil salona | beri/piši | beri | beri |
-| Nastavitve, storitve, urnik, izjeme | beri/piši | beri/piši | beri |
-| Stranke, posebne nastavitve | beri/piši/briši | beri/piši/briši | beri/piši |
-| Rezervacije (prek funkcij), blokade | vse | vse | vse |
-| Člani salona | upravlja | beri | beri |
-| Statistika | da | da | ne (UI) |
-| Audit log | beri | beri | – |
+| Profil salona (ime, naslov, kontakt) | beri/piši | beri | beri |
+| Nastavitve naročanja, storitve, urnik, izjeme | beri/piši | beri/piši | beri |
+| Stranke, posebne nastavitve | beri/piši/briši* | beri/piši/briši* | beri/piši |
+| Rezervacije (samo prek funkcij) | vse | vse | vse |
+| Blokade | dodaj/briši | dodaj/briši | dodaj |
+| Člani salona | beri (upravljanje še ni implementirano) | beri | beri |
+| Outbox, audit log | beri | beri | – |
+
+\* Brisanje stranke je mogoče le, če nima rezervacij; zabeleži se v audit log.
+
+## Audit log (implementirano)
+
+- ustvarjanje salona;
+- spremembe tedenskega urnika;
+- premik/zamenjava storitve termina;
+- ročna sprememba cene ob zaključku obiska;
+- brisanje stranke.
+
+Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 
 ## GDPR
 
 - Zbiramo le: ime, priimek, telefon, (neobvezno) e-pošto, opombe frizerja.
-- Javni obrazec prikaže obvestilo o obdelavi; privolitev za trženje je ločena in neobvezna (`marketing_consent`, `marketing_consent_at`).
-- Hramba: predlog privzeto 24 mesecev po zadnjem obisku, nato anonimizacija (funkcija v Fazi 8); outbox zapisi 90 dni.
-- Pravice posameznika: izvoz in izbris stranke iz profila stranke (owner/manager).
-- Audit log za: spremembo vlog, brisanje strank, ročne spremembe cene.
+- Privolitev za trženje je ločeno polje (`marketing_consent`, `marketing_consent_at`); javni obrazec in obvestilo o obdelavi pridejo v Fazi 6 (besedilo je že nastavljivo v Nastavitvah).
+- **Odprto:** izvoz podatkov stranke, anonimizacija strank z zgodovino, roki hrambe (predlog: 24 mesecev po zadnjem obisku; outbox 90 dni) – Faza 8.
+
+## Odprta tveganja (pred produkcijo)
+
+1. **Rate limiting ni implementiran** (ne za Admin API ne za javne endpointe) – načrtovan v Fazi 6.
+2. **Pravi Supabase ni preizkušen**: Auth (piškotki, `getClaims`), PostgREST (vgnezdene poizvedbe), Realtime politika na `realtime.messages` in prejemanje `realtime.send` na zasebnem kanalu so testirani le z emulacijo/posnemanjem.
+3. Blokado je mogoče ustvariti čez obstoječo rezervacijo (namerno – z opozorilom); neposreden INSERT/UPDATE v `blocked_times` mimo `admin_add_blocked_time` ne zaklene vrstice frizerja (invariante to ne krši, ker so prekrivanja blokad z rezervacijami dovoljena).
+4. Upravljanje članov in vlog ter audit sprememb vlog ne obstaja.
+5. Monitoring, backup (PITR) in pogodba o obdelavi s ponudniki SMS/e-pošte niso urejeni.
 
 ## Pred produkcijo (kontrolni seznam)
 
-- [ ] RLS testi (`npm run test:db`) zeleni na staging projektu
-- [ ] Supabase advisors brez opozoril (security)
+- [ ] Migracije uporabljene na staging projektu; Supabase *Security Advisor* brez opozoril
+- [ ] SQL testi (`npm run test:db`) prilagojeni in pognani na staging bazi
+- [ ] Ročni preizkus prijave, koledarja in Realtime (dve napravi, dva salona)
 - [ ] Rate limiting aktiven
 - [ ] Backup (PITR) vklopljen
 - [ ] Monitoring napak in outbox (število `failed`)

@@ -6,6 +6,7 @@ Migracije: `supabase/migrations/`
 3. `20261125000003_salon_management.sql` – urnik, izjeme, blokade, vrstni red storitev, povzetek stranke
 4. `20261125000004_calendar.sql` – podatki koledarja, urejanje/premik termina, Realtime broadcast brez osebnih podatkov
 5. `20261125000005_booking_api.sql` – `admin_get_appointment`, `admin_find_by_idempotency_key`
+6. `20261125000006_audit_fixes.sql` – popravki revizije: nespremenljiv `salon_id`/`id`, nova stranka + rezervacija v eni transakciji, replay ob `unique_violation`, vrstni red zaklepanja, končni avtomat statusov, idempotentna odpoved, audit brisanja strank
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 
@@ -52,11 +53,12 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `_resolve_service_duration(...)` | interno | **Edina** implementacija formule trajanja |
 | `admin_availability_data(...)` / `public_availability_data(slug, ...)` | authenticated / service_role | Vhod za `lib/availability` (urnik, izjeme, zasedeni intervali **brez osebnih podatkov**) |
 | `public_salon(slug)` | service_role | Javni profil in storitve |
-| `admin_create_appointment(...)` | authenticated | Ročna/telefonska rezervacija, uporabi posebne nastavitve stranke |
+| `admin_create_appointment(...)` | authenticated | Ročna/telefonska rezervacija za obstoječo stranko (samo aktivne storitve), uporabi posebne nastavitve stranke |
+| `admin_create_appointment_new_customer(...)` | authenticated | Nova (ali po telefonu obstoječa) stranka + rezervacija v **eni** transakciji; ključ preverjen pod zaklepom |
 | `public_create_booking(...)` | service_role | Javna rezervacija: najde/ustvari stranko po telefonu (obstoječe ne spreminja), privzeto trajanje, min. najava, outbox |
-| `admin_cancel_appointment`, `public_cancel_booking(token)` | authenticated / service_role | Odpoved, preklic opomnikov, obvestilo |
+| `admin_cancel_appointment`, `public_cancel_booking(token)` | authenticated / service_role | Odpoved, preklic opomnikov, obvestilo; ponovna admin odpoved je brez učinka |
 | `admin_reschedule_appointment` | authenticated | Premik (posnetek trajanja ostane), nov žeton, obvestilo |
-| `admin_set_appointment_status` | authenticated | `in_progress`, `no_show` |
+| `admin_set_appointment_status` | authenticated | Prehodi: `confirmed→in_progress`, `confirmed→no_show` (po začetku), `in_progress→confirmed` |
 | `admin_complete_appointment` | authenticated | Zaključek + `visits` + audit pri spremembi cene |
 | `customer_duration_stats(salon, customer)` | authenticated | Povprečno dejansko trajanje (samo predlog) |
 | `customer_service_summary(customer)` | authenticated (RLS) | Po storitvah: privzeto/posebno trajanje, št. obiskov, povprečje |
@@ -72,6 +74,15 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | sprožilca `appointments_broadcast`, `blocked_times_broadcast` | interno | `realtime.send({table, op, id}, 'calendar_changed', topic, private)` |
 | `claim_notifications`, `mark_notification_sent/failed` | service_role | Worker: `FOR UPDATE SKIP LOCKED`, eksponentni backoff, maks. 5 poskusov, žeton se po pošiljanju izbriše iz payloada |
 
+## Sprožilci
+
+| Sprožilec | Tabele | Namen |
+|---|---|---|
+| `*_tenant_immutable` (`prevent_tenant_change`) | 14 tabel salona | `salon_id` in `id` se ne smeta spremeniti |
+| `*_broadcast` | `appointments`, `blocked_times` | Realtime signal brez osebnih podatkov |
+| `customers_audit_delete` | `customers` | audit brisanja |
+| `*_updated_at`, `services_sort_order` | več | vzdrževanje polj |
+
 ## Kode napak
 
 | SQLSTATE | HTTP | Pomen |
@@ -80,4 +91,6 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `SF409` | 409 | Termin v blokiranem času |
 | `SF403` / `42501` | 403 | Ni pravic |
 | `SF404` | 404 | Ne obstaja / ni na voljo |
-| `SF422` | 422 | Neveljavna zahteva (npr. premalo vnaprej) |
+| `SF422` | 422 | Neveljavna zahteva (npr. premalo vnaprej, nedovoljen prehod statusa, prenos v drug salon) |
+| `23503` / `23514` / `22P02` | 422 | Neveljavna povezava / vrednost |
+| `40P01` / `40001` | 409 (`retry`) | Sočasna sprememba, ponovite |

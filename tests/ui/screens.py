@@ -2,6 +2,8 @@
 saves screenshots and exercises a few forms end-to-end (browser -> Server
 Action -> Supabase request). Usage: python3 tests/ui/screens.py <base_url> <mock_url> <out_dir>"""
 import base64, json, re, sys, time, urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
 
 base, mock, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -173,6 +175,7 @@ with sync_playwright() as p:
 
     # 4. DB race: pre-check passes, exclusion constraint answers 409
     page.goto(base + "/calendar?new=now", wait_until="networkidle")
+    customer_posts_before = len([x for x in writes() if x.get("table") == "customers" and x["method"] == "POST"])
     page.get_by_role("button", name="Nova stranka").click()
     page.fill("#firstName", "Eva")
     page.fill("#phone", "041 777 888")
@@ -180,9 +183,12 @@ with sync_playwright() as p:
     page.fill("#note", "RACE")
     page.get_by_role("button", name="Shrani rezervacijo").click()
     page.wait_for_selector("text=Ta čas je že zaseden")
-    w = [x for x in writes() if x.get("table") == "customers" and x["method"] == "POST"]
-    check(bool(w) and w[-1]["body"]["phone_normalized"] == "+38641777888", "new customer from booking form saved with normalized phone")
-    check(rpc_calls("admin_create_appointment")[-1]["body"]["p_note"] == "RACE", "DB 409 (exclusion constraint) shown as friendly conflict message")
+    nc = rpc_calls("admin_create_appointment_new_customer")
+    check(bool(nc) and nc[-1]["body"]["p_phone_normalized"] == "+38641777888" and nc[-1]["body"]["p_first_name"] == "Eva",
+          "new customer from booking form sent with normalized phone (customer + booking in one transaction)")
+    check(nc[-1]["body"]["p_note"] == "RACE"
+          and len([x for x in writes() if x.get("table") == "customers" and x["method"] == "POST"]) == customer_posts_before,
+          "DB 409 (exclusion constraint) shown as friendly conflict message, no separate customer insert")
 
     # 5. details, move, conflict on move, cancel
     page.goto(base + "/calendar", wait_until="networkidle")
@@ -208,6 +214,23 @@ with sync_playwright() as p:
     page.wait_for_selector("text=njegov čas je prost")
     cc = rpc_calls("admin_cancel_appointment")
     check(bool(cc) and cc[-1]["body"]["p_notify"] is True, "cancel requires confirmation and notifies the customer")
+
+    # 5b. Realtime outage: the indicator shows the fallback and the calendar still
+    #     picks up changes made elsewhere (refresh when the tab becomes visible again)
+    page.goto(base + "/calendar", wait_until="networkidle")
+    page.wait_for_selector("[data-live=offline]", timeout=15000)
+    check(page.is_visible("text=Samodejno osveževanje"), "realtime outage is shown as automatic refresh")
+    before_cards = page.locator("[data-testid=appointment-card]").count()
+    now_lj = datetime.now(ZoneInfo("Europe/Ljubljana"))
+    start_1515 = now_lj.replace(hour=15, minute=15, second=0, microsecond=0).isoformat()
+    req = urllib.request.Request(base + "/api/admin/appointments", method="POST",
+        data=json.dumps({"serviceId": "a0000000-0000-4000-8000-000000000001", "customerId": "c0000000-0000-4000-8000-000000000003",
+                         "startAt": start_1515, "idempotencyKey": "ui-outage-1", "allowOutsideWorkingHours": True}).encode(),
+        headers={"Content-Type": "application/json", "Cookie": f"sb-127-auth-token={cookie_value}", "Origin": base})
+    created_status = urllib.request.urlopen(req).status
+    page.evaluate("() => document.dispatchEvent(new Event('visibilitychange'))")
+    page.wait_for_function(f"() => document.querySelectorAll('[data-testid=appointment-card]').length > {before_cards}", timeout=15000)
+    check(created_status == 201, "change made by another client appears without reload while realtime is down")
 
     # 6. week view
     page.goto(base + "/calendar?view=week", wait_until="networkidle")

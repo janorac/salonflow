@@ -110,23 +110,50 @@ describe("createAppointment", () => {
     expect(fake.calls.map((c) => c.name)).toEqual(["admin_find_by_idempotency_key"]);
   });
 
-  it("creates a new customer with normalized phone, then books", async () => {
-    const fake = bookingFake({}, (table, ops) =>
-      table === "customers" && ops[0].op === "insert" ? { data: [{ id: "c-new" }] } : { data: [] });
+  it("books a new customer in ONE transactional call (no separate customer insert)", async () => {
+    const fake = bookingFake({
+      admin_create_appointment_new_customer: (a) => ({ data: { id: APPT, startAt: a.p_start_at, idempotentReplay: false, customerId: "c-new" } }),
+    });
     const r = await createAppointment(ctxWith(fake), {
       ...baseInput, customerId: undefined, newCustomer: { firstName: "Eva", phone: "041 777 888" },
     });
-    expect(r).toMatchObject({ ok: true, data: { customerId: "c-new" } });
-    const insert = fake.calls.find((c) => c.kind === "table")!.ops![0].args[0] as Record<string, unknown>;
-    expect(insert).toMatchObject({ first_name: "Eva", phone_normalized: "+38641777888", salon_id: SALON });
-    expect((fake.calls.find((c) => c.name === "admin_create_appointment")!.args as Record<string, unknown>).p_customer_id).toBe("c-new");
+    expect(r).toMatchObject({ ok: true, status: 201, data: { customerId: "c-new" } });
+    const call = fake.calls.find((c) => c.name === "admin_create_appointment_new_customer")!.args as Record<string, unknown>;
+    expect(call).toMatchObject({ p_first_name: "Eva", p_phone_normalized: "+38641777888", p_salon_id: SALON });
+    expect(fake.calls.some((c) => c.kind === "table")).toBe(false);
+    expect(fake.calls.some((c) => c.name === "admin_create_appointment")).toBe(false);
   });
 
-  it("reuses an existing customer when the phone already exists", async () => {
-    const fake = bookingFake({}, (_t, ops) =>
-      ops[0].op === "insert" ? { error: { code: "23505", message: "duplicate" } } : { data: [{ id: "c-existing" }] });
-    const r = await createAppointment(ctxWith(fake), { ...baseInput, customerId: undefined, newCustomer: { firstName: "Eva", phone: "041777888" } });
-    expect(r).toMatchObject({ ok: true, data: { customerId: "c-existing" } });
+  it("a failed booking with a new customer creates no customer (409 from the DB)", async () => {
+    const fake = bookingFake({
+      admin_create_appointment_new_customer: () => ({ error: { code: "23P01", message: "conflict" } }),
+    });
+    const r = await createAppointment(ctxWith(fake), { ...baseInput, customerId: undefined, newCustomer: { firstName: "Eva" } });
+    expect(r).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(fake.calls.some((c) => c.kind === "table")).toBe(false); // the DB rolled back the customer insert
+  });
+
+  it("a failed pre-check with a new customer never reaches the DB", async () => {
+    const fake = bookingFake();
+    const r = await createAppointment(ctxWith(fake), { ...baseInput, startAt: at("11:00"), customerId: undefined, newCustomer: { firstName: "Eva" } });
+    expect(r).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(fake.calls.some((c) => c.kind === "table" || c.name.startsWith("admin_create"))).toBe(false);
+  });
+
+  it("concurrent duplicate: pre-check conflicts because the twin request already committed -> replay, not 409", async () => {
+    let lookups = 0;
+    const fake = bookingFake({
+      // first lookup: nothing yet; the twin commits; second lookup finds it
+      admin_find_by_idempotency_key: () => (++lookups === 1 ? { data: null } : { data: { id: APPT, startAt: at("11:00") } }),
+    });
+    const r = await createAppointment(ctxWith(fake), { ...baseInput, startAt: at("11:00") }); // slot now busy (twin)
+    expect(r).toMatchObject({ ok: true, status: 200, data: { id: APPT, idempotentReplay: true } });
+    expect(fake.calls.some((c) => c.name === "admin_create_appointment")).toBe(false);
+  });
+
+  it("DB-level replay (twin won inside the transaction) is returned as 200", async () => {
+    const fake = bookingFake({ admin_create_appointment: (a) => ({ data: { id: APPT, startAt: a.p_start_at, idempotentReplay: true } }) });
+    expect(await createAppointment(ctxWith(fake), baseInput)).toMatchObject({ ok: true, status: 200, data: { idempotentReplay: true } });
   });
 
   it("reports invalid new-customer phone under newCustomer.phone", async () => {
@@ -205,7 +232,7 @@ describe("updateAppointment", () => {
 });
 
 describe("status changes", () => {
-  it("cancel passes notify and maps 'already cancelled' (SF422) to 422", async () => {
+  it("cancel passes notify and maps 'cannot cancel' (SF422, e.g. completed) to 422", async () => {
     const ok = fakeSupabase({ rpc: { admin_cancel_appointment: () => ({ data: null }) } });
     expect(await cancelAppointment(ctxWith(ok), APPT, { notify: false })).toMatchObject({ ok: true, data: { status: "cancelled" } });
     expect(ok.calls[0].args).toMatchObject({ p_notify: false });
@@ -240,5 +267,22 @@ describe("createCustomer (shared CRM service)", () => {
     const fake = fakeSupabase({ table: () => ({ error: { code: "23505", message: "duplicate" } }) });
     expect(await createCustomer(ctxWith(fake), { firstName: "Ana", phone: "041111111" }))
       .toMatchObject({ ok: false, error: { status: 409, fieldErrors: { phone: expect.any(String) } } });
+  });
+});
+
+import { toDomainError } from "@/lib/booking/errors";
+describe("PostgreSQL error -> HTTP mapping", () => {
+  it.each([
+    ["23P01", 409, "slot_taken"], ["SF409", 409, "slot_taken"], ["23505", 409, "duplicate"],
+    ["40P01", 409, "retry"], ["40001", 409, "retry"],
+    ["SF403", 403, "forbidden"], ["42501", 403, "forbidden"],
+    ["SF404", 404, "not_found"], ["PGRST116", 404, "not_found"],
+    ["SF422", 422, "invalid"], ["23503", 422, "invalid_reference"], ["23514", 422, "invalid"], ["22P02", 422, "invalid"], ["22007", 422, "invalid"],
+    ["XX000", 500, "internal"],
+  ])("%s -> %i %s", (code, status, c) => {
+    expect(toDomainError({ code, message: "x" })).toMatchObject({ status, code: c });
+  });
+  it("never leaks internal messages for unknown errors", () => {
+    expect(toDomainError({ code: "XX000", message: "relation secret does not exist" }).message).not.toContain("secret");
   });
 });

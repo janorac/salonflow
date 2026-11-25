@@ -27,10 +27,12 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | 404 | `not_found` | Ne obstaja (ali pripada drugemu salonu) |
 | 409 | `slot_taken` | Termin se prekriva z rezervacijo ali blokado (predpreverjanje ali baza: 23P01 / SF409) |
 | 409 | `duplicate` | Stranka s to telefonsko številko že obstaja |
+| 409 | `retry` | Sočasna sprememba (deadlock / serializacija) – zahtevo lahko varno ponovite |
 | 413 / 415 | `payload_too_large` / `unsupported_media_type` | Telo > 64 KB / ni JSON |
 | 422 | `validation_failed` (+ `fieldErrors`) | Neveljavni podatki |
 | 422 | `outside_working_hours` | Izven delovnega časa – ponovite z `"allowOutsideWorkingHours": true` |
-| 422 | `invalid` | Poslovno pravilo (npr. urejanje zaključenega termina) |
+| 422 | `invalid` | Poslovno pravilo (npr. urejanje zaključenega termina, nedovoljen prehod statusa) ali neveljavna vrednost v bazi |
+| 422 | `invalid_reference` | Povezan podatek ne obstaja ali pripada drugemu salonu |
 
 ## Endpointi
 
@@ -41,12 +43,12 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | POST | `/appointments` | vsi | Nova rezervacija (glej spodaj). `201` + `Location`, ponovitev → `200` |
 | GET | `/appointments/:id` | vsi | Podrobnosti (trajanje in varnostni čas ločeno, obisk) |
 | PATCH | `/appointments/:id` | vsi | `{ startAt?, serviceId?, note?, notify?, allowOutsideWorkingHours? }` – samo potrjeni termini |
-| POST | `/appointments/:id/cancel` | vsi | `{ notify?: boolean }` |
+| POST | `/appointments/:id/cancel` | vsi | `{ notify?: boolean }` – idempotentno: ponovna odpoved vrne `200` brez novega obvestila; zaključenega ali `no_show` termina ni mogoče odpovedati (`422`) |
 | POST | `/appointments/:id/complete` | vsi | `{ actualStartAt, actualEndAt, finalPriceCents?, notes? }` |
-| POST | `/appointments/:id/status` | vsi | `{ status: "in_progress" \| "no_show" \| "confirmed" }` *(dodatek k specifikaciji)* |
-| GET | `/customers?q=&limit=` | vsi | Iskanje po imenu ali telefonu |
+| POST | `/appointments/:id/status` | vsi | `{ status }` – dovoljeni prehodi: `confirmed→in_progress`, `confirmed→no_show` (šele po začetku termina), `in_progress→confirmed` *(dodatek k specifikaciji)* |
+| GET | `/customers?q=&limit=` | vsi | Iskanje po imenu ali telefonu → `{ customers: [{ id, firstName, lastName, phone, email }], total }` |
 | POST | `/customers` | vsi | `{ firstName, lastName?, phone?, email?, notes? }` |
-| GET | `/customers/:id` | vsi | Profil, posebne nastavitve po storitvah, zadnjih 20 rezervacij |
+| GET | `/customers/:id` | vsi | `{ customer, servicePreferences, history (zadnjih 20), totalAppointments }` (camelCase) |
 | PATCH | `/customers/:id` | vsi | Delna sprememba |
 | GET | `/services?active=1` | vsi | Seznam storitev |
 | POST | `/services` | owner, manager | `{ name, priceCents, durationMinutes, bufferMinutes?, description?, isBookableOnline?, isActive? }` |
@@ -74,4 +76,7 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 ```
 
 Cena, trajanje (vključno s posebnimi nastavitvami stranke) in varnostni čas določi strežnik; odjemalec jih ne more poslati.
-Ponovljena zahteva z istim ključem vrne prvotno rezervacijo (`200`, `idempotentReplay: true`) in ne ustvari nove.
+
+**Idempotenca:** ponovljena zahteva z istim ključem vrne prvotno rezervacijo (`200`, `idempotentReplay: true`) in ne ustvari nove – tudi kadar prispeta dve zahtevi hkrati (zaklep v bazi + ponovno preverjanje ključa). Ključ velja za salon; telo ponovljene zahteve se ne primerja s prvotnim.
+
+**Nova stranka:** stranka in rezervacija nastaneta v eni transakciji. Če rezervacija ne uspe (409, 422 …), stranka ne nastane. Obstoječa stranka z isto (normalizirano) telefonsko številko se ponovno uporabi in se ne spreminja.

@@ -1,7 +1,7 @@
 """Admin API integration test: real Next.js route handlers (production build)
 against the mock Supabase. Checks auth, CSRF, roles, status codes and what
 reaches the database layer. Usage: python3 tests/ui/api_test.py <base_url> <mock_url>"""
-import base64, json, sys, time, urllib.error, urllib.request
+import base64, json, sys, threading, time, urllib.error, urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -131,7 +131,9 @@ s, b, _ = call("POST", f"/api/admin/appointments/{appt}/complete", {"actualStart
 check(s == 422 and "actualEndAt" in b["error"].get("fieldErrors", {}), f"complete with end before start -> 422 ({s})")
 s, b, _ = call("POST", f"/api/admin/appointments/{appt}/complete", {"actualStartAt": local(12), "actualEndAt": local(12, 28), "finalPriceCents": 2000})
 check(s == 200 and b["data"]["visitId"], f"complete -> 200 with visit ({s})")
-s, b, _ = call("POST", f"/api/admin/appointments/{rpc_calls('admin_create_appointment')[-1] and appt}/cancel", {"notify": True})
+s, b, _ = call("POST", "/api/admin/appointments", {"serviceId": SERVICE, "customerId": ANA, "startAt": local(9, 45)}, headers={"Idempotency-Key": "api-test-cancel"})
+to_cancel = b["data"]["id"]
+s, b, _ = call("POST", f"/api/admin/appointments/{to_cancel}/cancel", {"notify": True})
 check(s == 200 and b["data"]["status"] == "cancelled", f"cancel -> 200 ({s})")
 
 # ------------------------------------------------------------------ calendar
@@ -144,13 +146,14 @@ check(s == 400, f"calendar range > 43 days -> 400 ({s})")
 
 # ------------------------------------------------------------------ customers
 s, b, _ = call("GET", "/api/admin/customers?q=ana")
-check(s == 200 and "customers" in b["data"], f"customer search -> 200 ({s})")
+check(s == 200 and "customers" in b["data"] and all("firstName" in c for c in b["data"]["customers"]), f"customer search -> 200, camelCase ({s})")
 s, b, _ = call("POST", "/api/admin/customers", {"firstName": "Tina", "phone": "123"})
 check(s == 422 and "phone" in b["error"]["fieldErrors"], f"invalid phone -> 422 ({s})")
 s, b, _ = call("POST", "/api/admin/customers", {"firstName": "Tina", "lastName": "Kos", "phone": "040 123 456"})
 check(s == 201 and b["data"]["id"], f"create customer -> 201 ({s})")
 s, b, _ = call("GET", f"/api/admin/customers/{ANA}")
-check(s == 200 and b["data"]["customer"]["first_name"] == "Ana", f"customer detail -> 200 ({s})")
+check(s == 200 and b["data"]["customer"]["firstName"] == "Ana" and "servicePreferences" in b["data"]
+      and all("first_name" not in json.dumps(x) for x in [b["data"]]), f"customer detail -> 200, camelCase ({s})")
 s, b, _ = call("PATCH", f"/api/admin/customers/{ANA}", {"notes": "Barva 7.1"})
 check(s == 200, f"update customer -> 200 ({s})")
 
@@ -188,6 +191,58 @@ s, b, _ = call("DELETE", "/api/admin/blocked-times/xyz")
 check(s == 404, f"delete blocked time with invalid id -> 404 ({s})")
 s, b, _ = call("DELETE", "/api/admin/blocked-times/d0000000-0000-4000-8000-000000000001")
 check(s == 200, f"owner deletes blocked time -> 200 ({s})")
+
+
+# ================================================================== audit (before Faza 6)
+s, b, _ = call("GET", "/api/admin/dashboard", headers={"X-Salon-Id": "not-a-uuid"})
+check(s == 403 and b["error"]["code"] == "no_salon", f"malformed X-Salon-Id -> 403 ({s})")
+s, b, _ = call("GET", "/api/admin/dashboard", headers={"X-Salon-Id": SALON})
+check(s == 200, f"own salon in X-Salon-Id -> 200 ({s})")
+
+# cross-salon: appointment that belongs to another salon
+s, b, _ = call("GET", "/api/admin/appointments/f0000000-0000-4000-8000-00000000f0f0")
+check(s in (403, 404) and "customer" not in json.dumps(b), f"appointment of another salon -> {s}, no data")
+
+# failed booking with a new customer must not leave a customer behind
+cust_posts = len([x for x in json.loads(urllib.request.urlopen(f"{mock}/__writes").read()) if x.get("table") == "customers"])
+s, b, _ = call("POST", "/api/admin/appointments", {"serviceId": SERVICE, "newCustomer": {"firstName": "Sirota", "phone": "041 999 000"},
+               "startAt": local(15), "note": "RACE", "idempotencyKey": "audit-orphan-1"})
+writes_now = json.loads(urllib.request.urlopen(f"{mock}/__writes").read())
+check(s == 409 and len([x for x in writes_now if x.get("table") == "customers"]) == cust_posts
+      and rpc_calls("admin_create_appointment_new_customer")[-1]["body"]["p_phone_normalized"] == "+38641999000",
+      f"failed new-customer booking -> 409, customer only inside the DB transaction (no separate insert) ({s})")
+names = json.loads(urllib.request.urlopen(f"{mock}/__customers").read())
+check("Sirota" not in names, "no orphaned customer after the failed booking")
+
+# two concurrent requests with the same idempotency key
+results = []
+def post_same_key():
+    results.append(call("POST", "/api/admin/appointments", {"serviceId": SERVICE, "customerId": ANA, "startAt": local(14, 30)},
+                        headers={"Idempotency-Key": "audit-parallel-1"}))
+threads = [threading.Thread(target=post_same_key) for _ in range(2)]
+[t.start() for t in threads]; [t.join() for t in threads]
+ids = {r[1].get("data", {}).get("id") for r in results if isinstance(r[1], dict)}
+check(sorted(r[0] for r in results) in ([200, 201], [201, 201], [200, 200]) and len(ids) == 1 and None not in ids,
+      f"two concurrent requests with the same key -> same appointment, no error ({[r[0] for r in results]})")
+
+# repeated cancel is idempotent; cancelling a completed appointment is not allowed
+s, b, _ = call("POST", "/api/admin/appointments", {"serviceId": SERVICE, "customerId": ANA, "startAt": local(10)}, headers={"Idempotency-Key": "audit-cancel-1"})
+cid = b["data"]["id"]
+s1, _, _ = call("POST", f"/api/admin/appointments/{cid}/cancel", {"notify": True})
+s2, b2, _ = call("POST", f"/api/admin/appointments/{cid}/cancel", {"notify": True})
+check(s1 == 200 and s2 == 200 and b2["data"]["status"] == "cancelled", f"repeated cancel -> 200 both times ({s1}, {s2})")
+s, b, _ = call("POST", f"/api/admin/appointments/{COMPLETED}/cancel", {})
+check(s == 422, f"cancel completed appointment -> 422 ({s})")
+
+# move across a blocked time
+s, b, _ = call("POST", "/api/admin/appointments", {"serviceId": SERVICE, "customerId": ANA, "startAt": local(8)}, headers={"Idempotency-Key": "audit-move-1"})
+mid, mstart = b["data"]["id"], b["data"]["startAt"]
+s, _, _ = call("POST", "/api/admin/blocked-times", {"startAt": local(16, 30), "endAt": local(17, 30), "reason": "Sestanek"})
+check(s == 201, f"block created ({s})")
+s, b, _ = call("PATCH", f"/api/admin/appointments/{mid}", {"startAt": local(16), "allowOutsideWorkingHours": True})  # 16:00+35 > 16:30
+check(s == 409 and b["error"]["code"] == "slot_taken", f"move across a blocked time -> 409 ({s})")
+s, b, _ = call("GET", f"/api/admin/appointments/{mid}")
+check(s == 200 and b["data"]["startAt"] == mstart, "rejected move leaves the appointment where it was")
 
 print(f"\n{len(failures)} failure(s)")
 sys.exit(1 if failures else 0)

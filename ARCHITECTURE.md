@@ -25,8 +25,10 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 | Pisanje rezervacij | Samo prek PostgreSQL funkcij (`admin_create_appointment`, `public_create_booking`, …) | Cena, trajanje, varnostni čas in status določi strežnik; ena transakcija = rezervacija + stranka + obvestila |
 | Trajanje | `resolve_service_duration()` v SQL je edini vir formule `trajanje + varnostni čas` | Ni podvajanja med javnim in admin kanalom |
 | Prosti termini | `lib/availability` (čista TS funkcija) – isti algoritem za koledar in javno stran | Testabilno, brez I/O; podatke dobi iz enega RPC-ja |
-| Dvojne rezervacije | `EXCLUDE USING gist (staff_id =, tstzrange(start_at, block_end_at,'[)') &&)` za `confirmed`/`in_progress` + zaklep vrstice frizerja | Zadnja obramba ne glede na aplikacijo; konflikt → HTTP 409 |
-| Idempotentnost | `appointments.idempotency_key` UNIQUE po salonu | Ponovljen POST vrne obstoječo rezervacijo |
+| Dvojne rezervacije | `EXCLUDE USING gist (staff_id =, tstzrange(start_at, block_end_at,'[)') &&)` za `confirmed`/`in_progress` + zaklep vrstice frizerja; enoten vrstni red zaklepanja: frizer → termin | Zadnja obramba ne glede na aplikacijo; konflikt → HTTP 409 |
+| Nespremenljiv najemnik | Sprožilec `prevent_tenant_change` (salon_id, id) na vseh tabelah salona | RLS sam ne prepreči premika med saloni istega uporabnika |
+| Statusi | Končni avtomat v `admin_set_appointment_status`; `completed`/`cancelled`/`no_show` so končni | Zgodovina se ne spreminja |
+| Idempotentnost | `appointments.idempotency_key` UNIQUE po salonu; preverjanje pod zaklepom; `unique_violation` → replay | Ponovljen ali sočasen POST vrne obstoječo rezervacijo |
 | Javni dostop | anon nima nobenih pravic na tabelah; javni endpointi kličejo RPC-je, ki so izvršljivi **samo** za `service_role`, prek strežnika | Javni klient ne more obiti validacije, rate limitinga in preverjanja razpoložljivosti |
 | Časovni pas | Shranjujemo `timestamptz` (UTC); urnik je lokalni `TIME` v `salons.timezone`; pretvorba z `@date-fns/tz` | Pravilno ob prehodu na poletni/zimski čas |
 | Obvestila | Transakcijski outbox → worker (Route Handler + cron) → SMS/e-pošta prek adapterjev | Rezervacija se nikoli ne izgubi, če ponudnik ne deluje |
@@ -39,7 +41,7 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 - `lib/validation` – Zod sheme (skupne za UI in strežnik).
 - `lib/availability` – čist algoritem razpoložljivosti (brez baze); tudi `checkManualSlot` (admin) in `freeIntervalsForDate`.
 - `lib/calendar` – model pogleda koledarja (razponi, postavitev kartic, ločen varnostni čas, prazna polja, seznam po dnevih), parametri URL.
-- `lib/booking` – **edina** implementacija življenjskega cikla rezervacije (`service.ts`): validacija (`lib/validation/booking.ts`), ponovitev po idempotenčnem ključu, predpreverjanje z `lib/availability`, klic transakcijske funkcije, preslikava napak v `ServiceResult` z HTTP statusom (`result.ts`).
+- `lib/booking` – **edina** implementacija življenjskega cikla rezervacije (`service.ts`): validacija (`lib/validation/booking.ts`), ponovitev po idempotenčnem ključu (pred predpreverjanjem in ponovno, če predpreverjanje ne uspe), predpreverjanje z `lib/availability`, **en** klic transakcijske funkcije (pri novi stranki `admin_create_appointment_new_customer`), preslikava napak v `ServiceResult` z HTTP statusom (`result.ts`, `errors.ts`).
 - `lib/admin` – storitvena plast za stranke, storitve, urnik/blokade in Pregled; `AdminContext` = Supabase odjemalec uporabnika + salon + vloga.
 - `lib/api/handler.ts` – ovoj za `/api/admin/*`: piškotek ali Bearer, CSRF, članstvo (`X-Salon-Id`), vloge, JSON odgovori. Server Actions in API kličejo isto storitveno plast.
 - `lib/notifications` – predloge (slovenščina), adapterji ponudnikov, worker.
@@ -48,7 +50,7 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 
 ## Realtime
 
-- Frizer: zasebni *broadcast* kanal `salon:<id>:calendar`. Sprožilca na `appointments` in `blocked_times` pošljeta samo `{table, op, id}` (brez osebnih podatkov); pravico do kanala preverja RLS na `realtime.messages`. Koledar ob sporočilu ponovno prebere podatke prek `admin_calendar_data` (RLS + preverjanje vloge). Rezervno: osvežitev vsako minuto.
+- Frizer: zasebni *broadcast* kanal `salon:<id>:calendar`. Sprožilca na `appointments` in `blocked_times` pošljeta samo `{table, op, id}` (brez osebnih podatkov); pravico do kanala preverja RLS na `realtime.messages`. Koledar ob sporočilu ponovno prebere podatke prek `admin_calendar_data` (RLS + preverjanje vloge). Rezervno: osvežitev vsako minuto (ko je zavihek viden), ob vrnitvi na zavihek, ob ponovni povezavi v omrežje in po ponovni naročnini na kanal.
 - Javna stran: ne posluša tabel (anon nima dostopa). Ob izbiri datuma in pred potrditvijo ponovno pridobi termine; ob 409 ponudi osvežitev. (Morebitni kasnejši dodatek: Realtime *broadcast* kanal na salon z dogodkom brez osebnih podatkov.)
 
 ## Prihodnje razširitve

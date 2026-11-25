@@ -152,5 +152,5 @@ export async function searchCustomers(query: string): Promise<CustomerOption[]> 
   if (!q.success || q.data.trim().length < 2) return [];
   const result = await listCustomers(ctx, { q: q.data, limit: 8 });
   if (!result.ok) return [];
-  return result.data.customers.map((c) => ({ id: c.id, name: `${c.first_name} ${c.last_name}`.trim(), phone: c.phone }));
+  return result.data.customers.map((c) => ({ id: c.id, name: `${c.firstName} ${c.lastName}`.trim(), phone: c.phone }));
 }

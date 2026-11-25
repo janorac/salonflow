@@ -1,6 +1,6 @@
 # SalonFlow – načrt implementacije
 
-Stanje: **2026-11-25** (po Fazi 5)
+Stanje: **2026-11-25** (po Fazi 5 in tehnični reviziji)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -30,6 +30,28 @@ Stanje: **2026-11-25** (po Fazi 5)
 | 10 | Poletni/zimski čas | unit | ✅ |
 | 11 | Brez e-pošte ni e-poštnega obvestila | SQL | ✅ |
 | 12 | Neznanec ne pride do podatkov strank | SQL (anon brez pravic, javni podatki brez PII) | ✅ |
+
+## Tehnična revizija pred Fazo 6
+
+Pregledano: `lib/booking`, `lib/availability`, `lib/api`, `lib/admin`, vsi `/api/admin/*`, vse Server Actions, migracije 1–5, RLS in privilegiji (tudi v sistemskem katalogu migrirane baze), Realtime funkcije/politike, vsi testi; dokumentacija primerjana s kodo. Popravki so v migraciji `20261125000006_audit_fixes.sql` in v kodi.
+
+| # | Ugotovitev | Resnost | Popravek |
+|---|---|---|---|
+| R1 | `authenticated` je lahko spremenil `salon_id`/`id` zapisov; član dveh salonov bi lahko premaknil npr. stranko v drug salon (RLS preveri le novi salon) | visoka (izolacija) | sprožilec `prevent_tenant_change` na 14 tabelah |
+| R2 | Sočasni zahtevi z istim `idempotency_key`: druga je lahko pri predpreverjanju videla prvo rezervacijo in vrnila **409** namesto prvotne rezervacije | srednja | `lib/booking` ponovno preveri ključ po neuspešnem predpreverjanju; `_create_appointment` ob `unique_violation` na ključu vrne replay |
+| R3 | Admin je lahko rezerviral **neaktivno** storitev | nizka | preverjanje v `admin_create_appointment` |
+| R4 | Nova stranka je nastala v **ločeni zahtevi** pred rezervacijo → osirotele stranke ob 409/422; ob sočasnih ponovitvah brez telefona tudi podvojene stranke | srednja | `admin_create_appointment_new_customer` (stranka + rezervacija v eni transakciji, ključ preverjen pod zaklepom pred vstavljanjem stranke) |
+| R5 | `admin_update_appointment` je zaklepal termin pred frizerjem (obraten vrstni red kot ostale funkcije) | nizka (preventivno; zastoja nisem uspel reproducirati) | enoten vrstni red: frizer → termin |
+| R6 | `admin_set_appointment_status` je dovolil `no_show → confirmed/in_progress` (ponovna aktivacija brez preverjanja blokad) in `no_show` pred začetkom termina | srednja | končni avtomat; `completed`, `cancelled`, `no_show` so končni |
+| R7 | Ponovna odpoved je vrnila napako (422) – neprijazno za ponovljene zahteve | nizka | idempotentna odpoved (brez drugega obvestila) |
+| R8 | Brisanje stranke (osebni podatki) ni bilo zabeleženo, čeprav je dokumentacija to trdila | nizka | sprožilec v `audit_logs` |
+| R9 | Preslikava napak: FK (`23503`), CHECK (`23514`), neveljavne vrednosti (`22P02`, `22007`…), zastoj (`40P01`/`40001`) in `PGRST116` so vračali **500** | srednja | razširjen `lib/booking/errors.ts` |
+| R10 | Rezervno osveževanje koledarja: po prekinitvi Realtime zamujene spremembe niso bile ponovno naložene ob ponovni povezavi/vrnitvi na zavihek | nizka | osvežitev po ponovni naročnini, ob `visibilitychange` in `online` |
+| R11 | Admin API je za stranke vračal `snake_case`, drugje `camelCase` | nizka (API pogodba) | enotni DTO v `lib/admin/customers.ts` |
+| R12 | Ni bilo prikaza napak (napaka je pokazala privzeto stran Next.js) | nizka | `app/(dashboard)/error.tsx` |
+| D1 | `SECURITY.md` je trdil, da obstajajo upravljanje članov, audit sprememb vlog, izvoz GDPR in pravice za statistiko – nič od tega ni implementirano | dokumentacija | `SECURITY.md` napisan po dejanskem stanju |
+
+Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = ''`; `anon` nima pravic na nobeni funkciji/tabeli; notranje `_*` funkcije niso izvršljive za `authenticated`; `public_*` in outbox le `service_role`; RLS na vseh tabelah; CSRF in `X-Salon-Id` pri Admin API; Realtime politika le za člane; ohranjanje posnetka pri premiku; ponovni izračun ob zamenjavi storitve.
 
 ## Testiranje
 
@@ -66,6 +88,9 @@ Stanje: **2026-11-25** (po Fazi 5)
 23. **API avtentikacija:** piškotek seje ali `Authorization: Bearer`; pisanje s piškotkom zahteva `Origin` iste domene (CSRF). `X-Salon-Id` izbere salon pri več članstvih.
 24. Dodaten endpoint `POST /api/admin/appointments/:id/status` (Začni / Ni prišel), ker ga koledar potrebuje in ga specifikacija ne pokrije.
 25. `startAt` se pred shranjevanjem vedno normalizira v UTC.
+26. Ponovljena zahteva z istim ključem vrne prvotno rezervacijo **ne glede na telo** zahteve (telo se ne primerja).
+27. Pri novi stranki z obstoječo telefonsko številko se uporabi obstoječa stranka (ne spremeni se) – tudi pri admin vnosu.
+28. Prehodi statusov: `confirmed → in_progress | no_show` (no_show šele po začetku), `in_progress → confirmed`; `completed`, `cancelled`, `no_show` so končni in jih ni mogoče urejati ali odpovedati.
 
 ## Tehnične opombe / tveganja
 

@@ -87,6 +87,9 @@ const calAppointments = [
   mkAppt("e0000000-0000-4000-8000-000000000002", 11, 0, services[1], customers[0], "confirmed", "phone"),
   mkAppt("e0000000-0000-4000-8000-000000000003", 14, 0, services[0], customers[2], "cancelled"),
 ];
+// a far-future booking used by the "block over an existing appointment" UI test (15 Jan 2027, 12:15 local)
+calAppointments.push({ ...mkAppt("e0000000-0000-4000-8000-000000000050", 0, 0, services[0], customers[0], "confirmed"),
+  startAt: "2027-01-15T11:15:00.000Z", serviceEndAt: "2027-01-15T11:45:00.000Z", blockEndAt: "2027-01-15T11:50:00.000Z" });
 const calBlocked = [{ id: "d0000000-0000-4000-8000-0000000000c1", startAt: iso(12, 30), endAt: iso(13, 0), reason: "Kosilo" }];
 const calSettings = { minNoticeMinutes: 60, maxAdvanceDays: 60, slotIntervalMinutes: 15 };
 const calHours = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "08:00", end: "16:00" }));
@@ -102,6 +105,9 @@ const dynamicRpc = {
     return { data: a ? { id: a.id, startAt: a.startAt, idempotentReplay: true } : null };
   },
   admin_get_appointment: (b) => {
+    if (b.p_appointment_id === "f0000000-0000-4000-8000-00000000f0f0") {
+      return { status: 403, data: { code: "SF403", message: "Ni dostopa." } }; // appointment of another salon
+    }
     const a = calAppointments.find((x) => x.id === b.p_appointment_id);
     if (!a) return { status: 400, data: { code: "SF404", message: "Termin ne obstaja." } };
     return { data: { ...a, salonId: SALON, customer: { ...a.customer, email: null }, createdAt: a.startAt, updatedAt: a.startAt, cancelledAt: null, visit: null } };
@@ -127,8 +133,20 @@ const dynamicRpc = {
       },
     };
   },
+  admin_create_appointment_new_customer: (b) => {
+    // emulates ONE transaction: the customer only exists if the booking succeeds
+    if (b.p_note === "RACE") return conflict;
+    const known = b.p_idempotency_key && idempotencyKeys.get(b.p_idempotency_key);
+    if (known) return { data: { id: known, startAt: calAppointments.find((x) => x.id === known).startAt, idempotentReplay: true } };
+    const c = { id: `c0000000-0000-4000-8000-0000000008${String(customers.length).padStart(2, "0")}`, first_name: b.p_first_name, last_name: b.p_last_name ?? "", phone: b.p_phone, email: b.p_email };
+    customers.push(c);
+    const r = dynamicRpc.admin_create_appointment({ ...b, p_customer_id: c.id });
+    return { data: { ...r.data, customerId: c.id, customerReused: false } };
+  },
   admin_create_appointment: (b) => {
     if (b.p_note === "RACE") return conflict; // simulate a booking that won the race in the DB
+    const known = b.p_idempotency_key && idempotencyKeys.get(b.p_idempotency_key);
+    if (known) return { data: { id: known, startAt: calAppointments.find((x) => x.id === known).startAt, idempotentReplay: true } };
     const s = services.find((x) => x.id === b.p_service_id);
     const c = customers.find((x) => x.id === b.p_customer_id) ?? { id: b.p_customer_id, first_name: "?", last_name: "", phone: null };
     const id = `e0000000-0000-4000-8000-000000000${seq++}`;
@@ -152,8 +170,17 @@ const dynamicRpc = {
   },
   admin_cancel_appointment: (b) => {
     const a = calAppointments.find((x) => x.id === b.p_appointment_id);
-    if (a) a.status = "cancelled";
+    if (a && !["confirmed", "in_progress", "cancelled"].includes(a.status)) {
+      return { status: 400, data: { code: "SF422", message: "Termina ni mogoče odpovedati." } };
+    }
+    if (a) a.status = "cancelled"; // already cancelled -> no-op (idempotent)
     return { data: null };
+  },
+  admin_add_blocked_time: (b) => {
+    const id = `d0000000-0000-4000-8000-0000000001${String(calBlocked.length).padStart(2, "0")}`;
+    calBlocked.push({ id, startAt: b.p_start_at, endAt: b.p_end_at, reason: b.p_reason ?? null });
+    const overlapping = calAppointments.filter((a) => ACTIVE.includes(a.status) && a.startAt < b.p_end_at && a.blockEndAt > b.p_start_at).length;
+    return { data: { id, overlappingAppointments: overlapping } };
   },
   admin_set_appointment_status: (b) => {
     const a = calAppointments.find((x) => x.id === b.p_appointment_id);
@@ -184,6 +211,7 @@ const server = http.createServer((req, res) => {
       res.end(data === undefined ? "" : JSON.stringify(data));
     };
     if (url.pathname === "/__writes") return send(200, writes);
+    if (url.pathname === "/__customers") return send(200, customers.map((c) => c.first_name));
     if (url.pathname === "/__role") {
       ROLE = url.searchParams.get("role") ?? "owner";
       tables.salon_memberships[0].role = ROLE;

@@ -3,14 +3,14 @@
  * lifecycle for the admin calendar (Server Actions) and the Admin API.
  *
  *  lib/availability  -> decides whether a time is free (pure rules)
- *  lib/booking       -> validates input, pre-checks with lib/availability,
- *                       calls the transactional DB functions, maps errors
+ *  lib/booking       -> validates input, idempotent replay, pre-checks with
+ *                       lib/availability, calls ONE transactional DB function
+ *                       (incl. creating a new customer), maps errors
  *  PostgreSQL        -> final, atomic guard (exclusion constraint, locks)
  */
 import { z } from "zod";
 import { checkManualSlot, type AvailabilityData } from "@/lib/availability";
 import type { AdminContext } from "@/lib/admin/context";
-import { createCustomer } from "@/lib/admin/customers";
 import type { CalendarAppointment } from "@/lib/calendar";
 import {
   appointmentStatusInput,
@@ -19,6 +19,7 @@ import {
   createAppointmentInput,
   updateAppointmentInput,
 } from "@/lib/validation/booking";
+import { normalizePhone } from "@/lib/validation/common";
 import { ERRORS, failure, fromDbError, MESSAGES, parseInput, success, type ServiceResult } from "./result";
 
 const DAY = 24 * 60 * 60_000;
@@ -82,6 +83,14 @@ export async function getAppointment(ctx: AdminContext, id: string): Promise<Ser
   return success(detail);
 }
 
+async function findReplay(ctx: AdminContext, key: string): Promise<ServiceResult<CreatedAppointment> | null> {
+  const { data, error } = await ctx.supabase.rpc("admin_find_by_idempotency_key", { p_salon_id: ctx.salonId, p_key: key });
+  if (error) return failure(fromDbError(error));
+  if (!data) return null;
+  const e = data as { id: string; startAt: string };
+  return success({ id: e.id, startAt: e.startAt, idempotentReplay: true, customerId: null }, 200);
+}
+
 export async function createAppointment(ctx: AdminContext, input: unknown): Promise<ServiceResult<CreatedAppointment>> {
   const parsed = parseInput(createAppointmentInput, input);
   if (!parsed.ok) return parsed;
@@ -89,15 +98,8 @@ export async function createAppointment(ctx: AdminContext, input: unknown): Prom
 
   // 1. Idempotent replay: return the earlier result before any check
   //    (otherwise the earlier booking would conflict with itself).
-  const { data: existing, error: replayError } = await ctx.supabase.rpc("admin_find_by_idempotency_key", {
-    p_salon_id: ctx.salonId,
-    p_key: d.idempotencyKey,
-  });
-  if (replayError) return failure(fromDbError(replayError));
-  if (existing) {
-    const e = existing as { id: string; startAt: string };
-    return success({ id: e.id, startAt: e.startAt, idempotentReplay: true, customerId: null }, 200);
-  }
+  const replay = await findReplay(ctx, d.idempotencyKey);
+  if (replay) return replay;
 
   // 2. Same availability rules as everywhere else.
   const startAt = new Date(d.startAt).toISOString(); // normalized UTC
@@ -107,37 +109,51 @@ export async function createAppointment(ctx: AdminContext, input: unknown): Prom
     startAt,
     allowOutsideWorkingHours: d.allowOutsideWorkingHours,
   });
-  if (!pre.ok) return pre;
-
-  // 3. Customer (new customers reuse an existing profile with the same phone).
-  let customerId = d.customerId ?? null;
-  if (!customerId && d.newCustomer) {
-    const created = await createCustomer(ctx, d.newCustomer, { reuseOnDuplicatePhone: true });
-    if (!created.ok) {
-      const fe = created.error.fieldErrors;
-      return failure({
-        ...created.error,
-        fieldErrors: fe ? Object.fromEntries(Object.entries(fe).map(([k, v]) => [`newCustomer.${k}`, v])) : undefined,
-      });
-    }
-    customerId = created.data.id;
+  if (!pre.ok) {
+    // A concurrent request with the same key may have committed in the
+    // meantime – its booking now occupies the slot. Answer with the replay.
+    const replay = await findReplay(ctx, d.idempotencyKey);
+    if (replay) return replay;
+    return pre;
   }
 
-  // 4. Transactional insert; the DB re-checks overlaps atomically (23P01/SF409 -> 409).
-  const { data, error } = await ctx.supabase.rpc("admin_create_appointment", {
-    p_salon_id: ctx.salonId,
-    p_service_id: d.serviceId,
-    p_customer_id: customerId,
-    p_start_at: startAt,
-    p_source: d.source,
-    p_note: d.note || null,
-    p_idempotency_key: d.idempotencyKey,
-    p_notify: d.notify,
-  });
-  if (error) return failure(fromDbError(error));
-  const r = data as { id: string; startAt: string; idempotentReplay?: boolean };
-  return success({ id: r.id, startAt: r.startAt, idempotentReplay: Boolean(r.idempotentReplay), customerId },
-    r.idempotentReplay ? 200 : 201);
+  // 3. Transactional insert; the DB re-checks overlaps atomically (23P01/SF409 -> 409).
+  //    A new customer is created in the SAME transaction (no orphaned customers on failure).
+  let rpc: { data: unknown; error: { code?: string; message?: string } | null };
+  if (d.newCustomer) {
+    const c = d.newCustomer;
+    rpc = await ctx.supabase.rpc("admin_create_appointment_new_customer", {
+      p_salon_id: ctx.salonId,
+      p_service_id: d.serviceId,
+      p_start_at: startAt,
+      p_first_name: c.firstName,
+      p_last_name: c.lastName ?? "",
+      p_phone: c.phone || null,
+      p_phone_normalized: c.phone ? normalizePhone(c.phone) : null,
+      p_email: c.email ?? null,
+      p_source: d.source,
+      p_note: d.note || null,
+      p_idempotency_key: d.idempotencyKey,
+      p_notify: d.notify,
+    });
+  } else {
+    rpc = await ctx.supabase.rpc("admin_create_appointment", {
+      p_salon_id: ctx.salonId,
+      p_service_id: d.serviceId,
+      p_customer_id: d.customerId,
+      p_start_at: startAt,
+      p_source: d.source,
+      p_note: d.note || null,
+      p_idempotency_key: d.idempotencyKey,
+      p_notify: d.notify,
+    });
+  }
+  if (rpc.error) return failure(fromDbError(rpc.error));
+  const r = rpc.data as { id: string; startAt: string; idempotentReplay?: boolean; customerId?: string };
+  return success(
+    { id: r.id, startAt: r.startAt, idempotentReplay: Boolean(r.idempotentReplay), customerId: r.customerId ?? d.customerId ?? null },
+    r.idempotentReplay ? 200 : 201,
+  );
 }
 
 /** Edit / move. Time changes keep the booked snapshot; a service change re-resolves duration. */
