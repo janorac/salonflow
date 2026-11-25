@@ -9,11 +9,19 @@ const ROLE = process.env.MOCK_ROLE ?? "owner";
 const SALON = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const now = new Date();
-const iso = (h, m = 0) => {
-  const d = new Date(now);
-  d.setUTCHours(h - 1, m, 0, 0); // ~ local CET
-  return d.toISOString();
+const TZ = "Europe/Ljubljana";
+const tzOffsetMin = (date) => {
+  const local = new Date(date.toLocaleString("en-US", { timeZone: TZ }));
+  const utc = new Date(date.toLocaleString("en-US", { timeZone: "UTC" }));
+  return Math.round((local - utc) / 60000);
 };
+const todayLocal = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now); // YYYY-MM-DD
+// local wall-clock hour h (may exceed 24 for following days) of today -> ISO
+const iso = (h, m = 0) => {
+  const base = Date.parse(`${todayLocal}T00:00:00Z`) + (h * 60 + m) * 60000;
+  return new Date(base - tzOffsetMin(new Date(base)) * 60000).toISOString();
+};
+const plusMin = (isoStr, min) => new Date(Date.parse(isoStr) + min * 60000).toISOString();
 const plusDays = (n) => new Date(now.getTime() + n * 86400000).toISOString().slice(0, 10);
 
 const services = [
@@ -62,6 +70,91 @@ const rpc = {
   admin_move_service: null,
 };
 
+
+// ---------------------------------------------------------------- calendar state (Faza 4)
+const cust = (c) => ({ id: c.id, firstName: c.first_name, lastName: c.last_name, phone: c.phone });
+const mkAppt = (id, h, m, s, c, status, source = "manual") => {
+  const startAt = iso(h, m);
+  return {
+    id, startAt, serviceEndAt: plusMin(startAt, s.default_duration_minutes),
+    blockEndAt: plusMin(startAt, s.default_duration_minutes + s.buffer_minutes),
+    durationMinutes: s.default_duration_minutes, bufferMinutes: s.buffer_minutes, priceCents: s.price_cents,
+    status, source, note: null, customer: cust(c), service: { id: s.id, name: s.name },
+  };
+};
+const calAppointments = [
+  mkAppt("e0000000-0000-4000-8000-000000000001", 9, 0, services[0], customers[1], "completed"),
+  mkAppt("e0000000-0000-4000-8000-000000000002", 11, 0, services[1], customers[0], "confirmed", "phone"),
+  mkAppt("e0000000-0000-4000-8000-000000000003", 14, 0, services[0], customers[2], "cancelled"),
+];
+const calBlocked = [{ id: "d0000000-0000-4000-8000-0000000000c1", startAt: iso(12, 30), endAt: iso(13, 0), reason: "Kosilo" }];
+const calSettings = { minNoticeMinutes: 60, maxAdvanceDays: 60, slotIntervalMinutes: 15 };
+const calHours = [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "08:00", end: "16:00" }));
+const ACTIVE = ["confirmed", "in_progress"];
+let seq = 100;
+const conflict = { status: 409, data: { code: "23P01", message: "conflicting key value violates exclusion constraint \"appointments_no_overlap\"", details: null, hint: null } };
+
+const dynamicRpc = {
+  admin_calendar_data: (b) => ({
+    data: {
+      timezone: TZ, staffId: "st", settings: calSettings, workingHours: calHours, exceptions: [],
+      appointments: calAppointments.filter((a) => a.startAt < b.p_to && a.blockEndAt > b.p_from).sort((x, y) => x.startAt.localeCompare(y.startAt)),
+      blocked: calBlocked.filter((x) => x.startAt < b.p_to && x.endAt > b.p_from),
+    },
+  }),
+  admin_availability_data: (b) => {
+    const s = services.find((x) => x.id === b.p_service_id);
+    if (!s) return { status: 400, data: { code: "SF404", message: "Storitev ne obstaja." } };
+    return {
+      data: {
+        timezone: TZ, staffId: "st", durationMinutes: s.default_duration_minutes, bufferMinutes: s.buffer_minutes, priceCents: s.price_cents,
+        settings: calSettings, workingHours: calHours, exceptions: [],
+        busy: [
+          ...calAppointments.filter((a) => ACTIVE.includes(a.status) && a.id !== b.p_exclude_appointment_id).map((a) => ({ start: a.startAt, end: a.blockEndAt })),
+          ...calBlocked.map((x) => ({ start: x.startAt, end: x.endAt })),
+        ],
+      },
+    };
+  },
+  admin_create_appointment: (b) => {
+    if (b.p_note === "RACE") return conflict; // simulate a booking that won the race in the DB
+    const s = services.find((x) => x.id === b.p_service_id);
+    const c = customers.find((x) => x.id === b.p_customer_id) ?? { id: b.p_customer_id, first_name: "?", last_name: "", phone: null };
+    const id = `e0000000-0000-4000-8000-000000000${seq++}`;
+    const a = { ...mkAppt(id, 0, 0, s, c, "confirmed", b.p_source), startAt: b.p_start_at };
+    a.serviceEndAt = plusMin(a.startAt, a.durationMinutes);
+    a.blockEndAt = plusMin(a.startAt, a.durationMinutes + a.bufferMinutes);
+    a.note = b.p_note;
+    calAppointments.push(a);
+    return { data: { id, startAt: a.startAt, idempotentReplay: false } };
+  },
+  admin_update_appointment: (b) => {
+    const a = calAppointments.find((x) => x.id === b.p_appointment_id);
+    if (!a) return { status: 400, data: { code: "SF404", message: "Termin ne obstaja." } };
+    if (b.p_note === "RACE") return conflict;
+    a.startAt = b.p_start_at ?? a.startAt;
+    a.serviceEndAt = plusMin(a.startAt, a.durationMinutes);
+    a.blockEndAt = plusMin(a.startAt, a.durationMinutes + a.bufferMinutes);
+    if (b.p_update_note) a.note = b.p_note || null;
+    return { data: { id: a.id, startAt: a.startAt, changed: true } };
+  },
+  admin_cancel_appointment: (b) => {
+    const a = calAppointments.find((x) => x.id === b.p_appointment_id);
+    if (a) a.status = "cancelled";
+    return { data: null };
+  },
+  admin_set_appointment_status: (b) => {
+    const a = calAppointments.find((x) => x.id === b.p_appointment_id);
+    if (a) a.status = b.p_status;
+    return { data: null };
+  },
+  admin_complete_appointment: (b) => {
+    const a = calAppointments.find((x) => x.id === b.p_appointment_id);
+    if (a) a.status = "completed";
+    return { data: "f0000000-0000-4000-8000-000000000001" };
+  },
+};
+
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const accessToken = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
   sub: USER, email: "marko@example.com", role: "authenticated", aud: "authenticated",
@@ -88,17 +181,32 @@ const server = http.createServer((req, res) => {
     if (!m) return send(404, { message: "not found" });
     const [, isRpc, name] = m;
     if (isRpc) {
-      writes.push({ method: "RPC", name, body: body ? JSON.parse(body) : null });
+      const parsedBody = body ? JSON.parse(body) : {};
+      writes.push({ method: "RPC", name, body: parsedBody });
+      if (dynamicRpc[name]) {
+        const r = dynamicRpc[name](parsedBody);
+        return send(r.status ?? 200, r.data);
+      }
       return send(200, rpc[name] ?? null);
     }
     if (req.method !== "GET" && req.method !== "HEAD") {
       writes.push({ method: req.method, table: name, query: url.search, body: body ? JSON.parse(body) : null });
       const rows = body ? [].concat(JSON.parse(body)) : [{}];
+      if (name === "customers" && req.method === "POST") {
+        rows.forEach((r, i) => customers.push({ ...r, id: `c0000000-0000-4000-8000-0000000009${String(customers.length + i).padStart(2, "0")}` }));
+        return send(201, rows.map((r, i) => ({ ...r, id: customers[customers.length - rows.length + i].id })));
+      }
       return send(req.method === "POST" ? 201 : 200, rows.map((r, i) => ({ id: r.id ?? `new-${i}`, salon_id: SALON, ...r })));
     }
     let rows = tables[name] ?? [];
     const idEq = url.searchParams.get("id");
     if (idEq?.startsWith("eq.")) rows = rows.filter((r) => r.id === idEq.slice(3));
+    if (name === "appointments" && idEq?.startsWith("eq.") && rows.length === 0) {
+      rows = calAppointments.filter((a) => a.id === idEq.slice(3)).map((a) => ({
+        id: a.id, customer_id: a.customer.id, service_id: a.service.id, start_at: a.startAt,
+        duration_minutes: a.durationMinutes, buffer_minutes: a.bufferMinutes, status: a.status,
+      }));
+    }
     const total = rows.length;
     const headers = { "content-range": `0-${Math.max(total - 1, 0)}/${total}` };
     if (req.method === "HEAD") return send(200, undefined, headers);

@@ -1,10 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Mail, Phone } from "lucide-react";
+import { CalendarPlus, Mail, Phone } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
-import { Badge, EmptyState, PageHeader } from "@/components/ui/controls";
+import { Badge, EmptyState, LinkButton, PageHeader } from "@/components/ui/controls";
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime, formatPrice, pluralSl, STATUS_LABELS, type AppointmentStatus } from "@/lib/utils/format";
@@ -61,6 +61,11 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       <PageHeader
         title={name}
         back={{ href: "/customers", label: "Stranke" }}
+        actions={
+          <LinkButton href={`/calendar?new=now&customer=${c.id}`} size="lg">
+            <CalendarPlus aria-hidden /> Nova rezervacija
+          </LinkButton>
+        }
         description={
           <span className="flex flex-wrap gap-x-5 gap-y-1">
             {c.phone ? <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1.5 hover:text-ink"><Phone className="size-4" aria-hidden />{c.phone}</a> : null}

@@ -36,7 +36,8 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 
 - `app/` – samo UI in tanki Route Handlerji/Server Actions (validacija z Zod → klic `lib/`).
 - `lib/validation` – Zod sheme (skupne za UI in strežnik).
-- `lib/availability` – čist algoritem razpoložljivosti (brez baze).
+- `lib/availability` – čist algoritem razpoložljivosti (brez baze); tudi `checkManualSlot` (admin) in `freeIntervalsForDate`.
+- `lib/calendar` – model pogleda koledarja (razponi, postavitev kartic, ločen varnostni čas, prazna polja, seznam po dnevih), parametri URL.
 - `lib/booking` – orkestracija: naloži podatke, izračuna, kliče RPC, preslika napake (23P01 → 409).
 - `lib/notifications` – predloge (slovenščina), adapterji ponudnikov, worker.
 - `lib/supabase` – `server.ts` (seja uporabnika), `client.ts` (brskalnik), `admin.ts` (`server-only`, secret key).
@@ -44,7 +45,7 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 
 ## Realtime
 
-- Frizer: `postgres_changes` na `appointments` in `blocked_times` s filtrom `salon_id=eq.<id>`; Realtime spoštuje RLS.
+- Frizer: zasebni *broadcast* kanal `salon:<id>:calendar`. Sprožilca na `appointments` in `blocked_times` pošljeta samo `{table, op, id}` (brez osebnih podatkov); pravico do kanala preverja RLS na `realtime.messages`. Koledar ob sporočilu ponovno prebere podatke prek `admin_calendar_data` (RLS + preverjanje vloge). Rezervno: osvežitev vsako minuto.
 - Javna stran: ne posluša tabel (anon nima dostopa). Ob izbiri datuma in pred potrditvijo ponovno pridobi termine; ob 409 ponudi osvežitev. (Morebitni kasnejši dodatek: Realtime *broadcast* kanal na salon z dogodkom brez osebnih podatkov.)
 
 ## Prihodnje razširitve

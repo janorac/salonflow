@@ -32,3 +32,12 @@ export function formatDateTime(iso: string, timeZone: string): string {
     day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone,
   }).format(new Date(iso));
 }
+
+/** 480 -> "8 h", 415 -> "6 h 55 min", 45 -> "45 min" */
+export function formatDuration(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes));
+  const h = Math.floor(m / 60);
+  const rest = m % 60;
+  if (h === 0) return `${rest} min`;
+  return rest === 0 ? `${h} h` : `${h} h ${rest} min`;
+}

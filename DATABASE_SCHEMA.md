@@ -4,6 +4,7 @@ Migracije: `supabase/migrations/`
 1. `20261125000001_core_schema.sql` – tipi, tabele, omejitve, indeksi
 2. `20261125000002_security_and_functions.sql` – RLS, pravice, poslovne funkcije, outbox worker
 3. `20261125000003_salon_management.sql` – urnik, izjeme, blokade, vrstni red storitev, povzetek stranke
+4. `20261125000004_calendar.sql` – podatki koledarja, urejanje/premik termina, Realtime broadcast brez osebnih podatkov
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 
@@ -62,6 +63,10 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `admin_set_schedule_exception(salon, od, do, zaprto, …)` | owner/manager | Dopust/praznik/poseben dan za razpon (≤ 3 mesece) |
 | `admin_add_blocked_time(salon, od, do, razlog)` | vsi člani | Blokada; vrne število prekritih rezervacij |
 | `admin_move_service(service, ±1)` | owner/manager | Spremeni vrstni red |
+| `admin_calendar_data(salon, od, do)` | vsi člani | Rezervacije (z imenom stranke in storitvijo), blokade, urnik, izjeme za obdobje ≤ 43 dni |
+| `admin_update_appointment(id, začetek?, storitev?, opomba?, posodobi_opombo, obvesti)` | vsi člani | Edina implementacija urejanja/premika; `admin_reschedule_appointment` jo kliče |
+| `calendar_topic_allowed(topic)` | RLS na `realtime.messages` | Dovoli kanal `salon:<id>:calendar` samo članom salona |
+| sprožilca `appointments_broadcast`, `blocked_times_broadcast` | interno | `realtime.send({table, op, id}, 'calendar_changed', topic, private)` |
 | `claim_notifications`, `mark_notification_sent/failed` | service_role | Worker: `FOR UPDATE SKIP LOCKED`, eksponentni backoff, maks. 5 poskusov, žeton se po pošiljanju izbriše iz payloada |
 
 ## Kode napak

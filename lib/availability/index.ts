@@ -173,3 +173,47 @@ export function isSlotAvailable(
   const slots = computeAvailableSlots(data, date, date, options)[date] ?? [];
   return slots.some((s) => Date.parse(s.startAt) === start);
 }
+
+/** Working intervals of a date minus busy intervals (for showing free time in the calendar). */
+export function freeIntervalsForDate(data: AvailabilityData, date: LocalDate): Interval[] {
+  const busy = data.busy.map((b) => ({ start: Date.parse(b.start), end: Date.parse(b.end) })).sort((a, b) => a.start - b.start);
+  const out: Interval[] = [];
+  for (const work of workingIntervalsForDate(data, date)) {
+    let cursor = work.start;
+    for (const b of busy) {
+      if (b.end <= cursor || b.start >= work.end) continue;
+      if (b.start > cursor) out.push({ start: cursor, end: b.start });
+      cursor = Math.max(cursor, b.end);
+      if (cursor >= work.end) break;
+    }
+    if (cursor < work.end) out.push({ start: cursor, end: work.end });
+  }
+  return out;
+}
+
+export interface ManualSlotCheck {
+  /** whole block lies inside working hours of that day */
+  withinWorkingHours: boolean;
+  /** overlaps another active appointment or blocked time -> must be rejected (HTTP 409) */
+  conflict: boolean;
+  blockEndAt: string;
+}
+
+/**
+ * Rules for bookings entered by the salon (admin): the same busy/working-hour
+ * data as online booking, but working hours are only a warning – overlaps are
+ * always rejected. No minimum notice / grid alignment is enforced.
+ */
+export function checkManualSlot(
+  data: AvailabilityData,
+  startAt: string | Date,
+  block: { durationMinutes: number; bufferMinutes: number } = data,
+): ManualSlotCheck {
+  const start = typeof startAt === "string" ? Date.parse(startAt) : startAt.getTime();
+  const end = start + (block.durationMinutes + block.bufferMinutes) * MINUTE;
+  const candidate = { start, end };
+  const conflict = data.busy.some((b) => overlaps(candidate, { start: Date.parse(b.start), end: Date.parse(b.end) }));
+  const date = localDateOf(start, data.timezone);
+  const withinWorkingHours = workingIntervalsForDate(data, date).some((w) => start >= w.start && end <= w.end);
+  return { withinWorkingHours, conflict, blockEndAt: new Date(end).toISOString() };
+}

@@ -34,3 +34,22 @@ body {
   outline: 3px solid color-mix(in oklab, var(--color-accent) 45%, transparent);
   outline-offset: 2px;
 }
+
+/* "Varnostni čas" (buffer) – visually separate from the service time */
+.buffer-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in oklab, currentColor 14%, transparent) 0 4px,
+    transparent 4px 9px
+  );
+}
+
+/* blocked time / absence */
+.blocked-hatch {
+  background-color: #efede8;
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgb(0 0 0 / 0.05) 0 6px,
+    transparent 6px 12px
+  );
+}

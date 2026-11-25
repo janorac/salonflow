@@ -112,3 +112,8 @@ describe("groupExceptions", () => {
     expect(ranges[2]).toMatchObject({ isClosed: false, start: "09:00", end: "12:00" });
   });
 });
+
+import { formatDuration } from "@/lib/utils/format";
+describe("formatDuration", () => {
+  it.each([[480, "8 h"], [415, "6 h 55 min"], [45, "45 min"], [0, "0 min"]])("%i", (m, out) => expect(formatDuration(m as number)).toBe(out));
+});

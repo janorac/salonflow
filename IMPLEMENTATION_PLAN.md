@@ -1,6 +1,6 @@
 # SalonFlow – načrt implementacije
 
-Stanje: **2026-11-25**
+Stanje: **2026-11-25** (po Fazi 4)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -8,8 +8,8 @@ Stanje: **2026-11-25**
 | 2 | Migracije, RLS, sestavljeni FK, exclusion constraint, poslovne funkcije, outbox, seed, SQL testi | ✅ |
 | 5 (jedro) | `lib/availability` – algoritem prostih terminov + unit testi (DST, odmori, najava) | ✅ (vnaprej, ker je kritičen) |
 | 3 | Upravljanje salona: storitve (CRUD, deaktivacija, vrstni red), stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), tedenski urnik s kopiranjem med dnevi, dopust/prazniki/posebni dnevi, blokade, nastavitve salona in naročanja | ✅ |
-| 4 | ⏭ naslednja – Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | |
-| 5 | Admin API endpointi (`/api/admin/*`), `lib/booking` orkestracija, 409 obravnava | |
+| 4 | ✅ Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | ✅ |
+| 5 | ⏭ naslednja – Admin API endpointi (`/api/admin/*`), `lib/booking` orkestracija, 409 obravnava | |
 | 6 | Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
 | 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
 | 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
@@ -37,7 +37,7 @@ Stanje: **2026-11-25**
 |---|---|
 | `npm run check` | TypeScript, ESLint, unit testi (vitest) |
 | `npm run test:db` | migracije + RLS/poslovne funkcije na pravem PostgreSQL + test sočasnosti |
-| `npm run test:ui` | vse strani (namizje + telefon) in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
+| `npm run test:ui` | vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
 
 ## Predpostavke (dokumentirane odločitve)
 
@@ -54,6 +54,12 @@ Stanje: **2026-11-25**
 11. Predlog trajanja se pokaže šele po 3 obiskih in razliki ≥ 5 min; zaokrožen na 5 min; uveljavi se samo s klikom.
 12. Stranko je mogoče izbrisati le, če nima rezervacij (anonimizacija po GDPR pride v Fazi 8).
 13. Čas se izbira s spustnimi seznami v 24-urnem zapisu (neodvisno od jezika brskalnika).
+14. **Koledar – admin pravila:** rezervacija/premik izven delovnega časa zahteva izrecno potrditev (»Da, rezerviraj izven delovnega časa«); prekrivanje z aktivno rezervacijo ali blokado ni nikoli dovoljeno (predpreverjanje z `lib/availability` + baza: 23P01/SF409 → sporočilo o konfliktu).
+15. **Premik** ohrani posnetek trajanja, varnostnega časa in cene. **Zamenjava storitve** na terminu na novo izračuna trajanje (z upoštevanjem posebnih nastavitev stranke). Zaključenih, odpovedanih in »ni prišel« terminov ni mogoče urejati.
+16. **Realtime:** namesto `postgres_changes` (cele vrstice) sprožilci pošiljajo na zasebni kanal `salon:<id>:calendar` samo `{table, op, id}`; dostop do kanala preverja RLS na `realtime.messages` (`calendar_topic_allowed`). Odjemalec ob sporočilu osveži podatke prek RLS-preverjenih funkcij. Napaka Realtime nikoli ne prepreči rezervacije. Če Realtime ni na voljo, se koledar osveži vsako minuto.
+17. Varnostni čas zaključenih/odpovedanih terminov se v koledarju ne prikazuje (ne zaseda časa).
+18. Privzeti pogled koledarja je **dan**; na telefonu je tedenski pogled seznam po dnevih.
+19. Vsak odprt obrazec za novo rezervacijo ima svoj `idempotency_key` – dvojni klik ne ustvari dveh terminov.
 
 ## Tehnične opombe / tveganja
 

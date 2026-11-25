@@ -1,7 +1,7 @@
 """UI smoke test: renders every dashboard page against the mock Supabase,
 saves screenshots and exercises a few forms end-to-end (browser -> Server
 Action -> Supabase request). Usage: python3 tests/ui/screens.py <base_url> <mock_url> <out_dir>"""
-import base64, json, sys, time, urllib.request
+import base64, json, re, sys, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 base, mock, out = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -28,7 +28,8 @@ def check(cond, msg):
 
 pages = ["/dashboard", "/services", "/services/new", "/customers", "/customers?q=ana",
          "/customers/c0000000-0000-4000-8000-000000000001", "/customers/new",
-         "/settings", "/settings/schedule", "/settings/absences"]
+         "/settings", "/settings/schedule", "/settings/absences",
+         "/calendar", "/calendar?view=week", "/calendar?new=now"]
 
 with sync_playwright() as p:
     browser = p.chromium.launch(executable_path="/usr/bin/google-chrome", args=["--no-sandbox"])
@@ -80,7 +81,7 @@ with sync_playwright() as p:
     page.fill("#lastName", "Zupan")
     page.fill("#phone", "041 555 666")
     page.click("main button[type=submit]")
-    page.wait_for_url("**/customers/new-0")
+    page.wait_for_url(re.compile(r".*/customers/c0000000-0000-4000-8000-0000000009\d\d$"))
     w = [x for x in writes() if x.get("table") == "customers" and x["method"] == "POST"]
     check(bool(w) and w[-1]["body"]["phone_normalized"] == "+38641555666", "customer phone normalized to +38641555666")
 
@@ -116,6 +117,118 @@ with sync_playwright() as p:
     w = [x for x in writes() if x.get("table") == "customer_service_preferences"]
     check(bool(w) and w[-1]["body"]["custom_duration_minutes"] == 60, "suggestion applied only after click (60 min)")
 
+
+    # ================================================================ Faza 4: calendar
+    def rpc_calls(name):
+        return [x for x in writes() if x.get("name") == name]
+
+    page.goto(base + "/calendar", wait_until="networkidle")
+    cards = page.locator("[data-testid=appointment-card]")
+    check(cards.count() == 3, f"day view shows 3 appointment cards ({cards.count()})")
+    ana = page.get_by_role("link", name=re.compile(r"Ana Novak, Žensko striženje"))
+    check(ana.locator(".buffer-hatch").count() == 1, "buffer (Varnostni čas) drawn as a separate area on the card")
+    check(page.locator("[data-slot=free]").count() > 10 and page.locator("[data-slot=outside]").count() > 0,
+          "free and outside-working-hours cells are clickable")
+    check(page.is_visible("text=Kosilo"), "blocked time (lunch) is shown")
+    check(page.locator("[data-live]").count() == 1, "realtime status indicator present")
+    page.screenshot(path=f"{out}/desktop_calendar_day.png", full_page=True)
+
+    # 1. click a free cell -> new booking with prefilled time; pick existing customer; save
+    page.get_by_role("link", name=re.compile(r"Nova rezervacija .* ob 09:30$")).click()
+    page.wait_for_selector("[data-testid=calendar-panel] >> text=Nova rezervacija")
+    check(page.locator("#time").input_value() == "09:30", "clicked cell pre-fills the time (09:30)")
+    page.get_by_label("Poišči stranko po imenu ali telefonu").fill("ana")
+    page.get_by_role("button", name=re.compile("Ana Novak")).click()
+    page.select_option("#serviceId", "a0000000-0000-4000-8000-000000000001")
+    page.screenshot(path=f"{out}/desktop_calendar_new.png", full_page=True)
+    page.get_by_role("button", name="Shrani rezervacijo").click()
+    page.wait_for_url(re.compile(r".*appt=e0000000-0000-4000-8000-000000000100"))
+    c = rpc_calls("admin_create_appointment")
+    check(bool(c) and c[-1]["body"]["p_customer_id"] == "c0000000-0000-4000-8000-000000000001"
+          and c[-1]["body"]["p_source"] == "manual" and len(c[-1]["body"]["p_idempotency_key"]) >= 30
+          and c[-1]["body"]["p_start_at"].endswith(":30:00.000Z"),
+          f"create sends customer, source, idempotency key and UTC start ({c[-1]['body'] if c else None})")
+    check(page.locator("[data-testid=appointment-card]").count() == 4, "new appointment appears in the calendar")
+
+    # 2. overlap -> 409 message from the shared availability pre-check, nothing sent to the DB
+    before = len(rpc_calls("admin_create_appointment"))
+    page.goto(base + "/calendar?new=now", wait_until="networkidle")
+    page.get_by_label("Poišči stranko po imenu ali telefonu").fill("bojan")
+    page.get_by_role("button", name=re.compile("Bojan Kranjc")).click()
+    page.select_option("#time", "11:30")
+    page.get_by_role("button", name="Shrani rezervacijo").click()
+    page.wait_for_selector("text=Ta čas je že zaseden")
+    check(len(rpc_calls("admin_create_appointment")) == before, "overlapping booking is rejected before reaching the DB")
+    page.screenshot(path=f"{out}/desktop_calendar_conflict.png", full_page=True)
+
+    # 3. outside working hours -> explicit confirmation required
+    page.select_option("#time", "19:00")
+    page.get_by_role("button", name="Shrani rezervacijo").click()
+    page.wait_for_selector("text=izven delovnega časa")
+    check(len(rpc_calls("admin_create_appointment")) == before, "outside hours is not saved without confirmation")
+    page.get_by_label("Da, rezerviraj izven delovnega časa").check()
+    page.get_by_role("button", name="Shrani rezervacijo").click()
+    page.wait_for_url(re.compile(r".*appt="))
+    check(len(rpc_calls("admin_create_appointment")) == before + 1, "outside hours saved after confirmation")
+
+    # 4. DB race: pre-check passes, exclusion constraint answers 409
+    page.goto(base + "/calendar?new=now", wait_until="networkidle")
+    page.get_by_role("button", name="Nova stranka").click()
+    page.fill("#firstName", "Eva")
+    page.fill("#phone", "041 777 888")
+    page.select_option("#time", "15:00")
+    page.fill("#note", "RACE")
+    page.get_by_role("button", name="Shrani rezervacijo").click()
+    page.wait_for_selector("text=Ta čas je že zaseden")
+    w = [x for x in writes() if x.get("table") == "customers" and x["method"] == "POST"]
+    check(bool(w) and w[-1]["body"]["phone_normalized"] == "+38641777888", "new customer from booking form saved with normalized phone")
+    check(rpc_calls("admin_create_appointment")[-1]["body"]["p_note"] == "RACE", "DB 409 (exclusion constraint) shown as friendly conflict message")
+
+    # 5. details, move, conflict on move, cancel
+    page.goto(base + "/calendar", wait_until="networkidle")
+    page.get_by_role("link", name=re.compile(r"Ana Novak, Žensko striženje")).click()
+    page.wait_for_selector("[data-testid=calendar-panel] >> text=Varnostni čas 10 min")
+    check(page.is_visible("text=stranka ga ne vidi"), "detail panel shows service time and buffer separately")
+    page.screenshot(path=f"{out}/desktop_calendar_detail.png", full_page=True)
+    page.get_by_role("link", name="Uredi / premakni").click()
+    page.wait_for_selector("text=Uredi ali premakni termin")
+    page.select_option("#edit-time", "09:00")  # overlaps completed? no – completed is not active; overlaps new 09:30 booking
+    page.get_by_role("button", name="Shrani spremembe").click()
+    page.wait_for_selector("text=Ta čas je že zaseden")
+    check(len(rpc_calls("admin_update_appointment")) == 0, "move onto another booking is rejected by the pre-check")
+    page.select_option("#edit-time", "10:15")
+    page.get_by_role("button", name="Shrani spremembe").click()
+    page.wait_for_url(re.compile(r".*appt=e0000000-0000-4000-8000-000000000002$"))
+    u = rpc_calls("admin_update_appointment")
+    check(bool(u) and u[-1]["body"]["p_notify"] is True and u[-1]["body"]["p_start_at"].endswith(":15:00.000Z"),
+          f"move sends new start and notify flag ({u[-1]['body'] if u else None})")
+    page.get_by_role("button", name="Odpovej termin").click()
+    page.get_by_role("button", name="Da, odpovej").click()
+    page.wait_for_selector("text=njegov čas je prost")
+    cc = rpc_calls("admin_cancel_appointment")
+    check(bool(cc) and cc[-1]["body"]["p_notify"] is True, "cancel requires confirmation and notifies the customer")
+
+    # 6. week view
+    page.goto(base + "/calendar?view=week", wait_until="networkidle")
+    check(page.locator("[data-testid^=day-column-]").count() == 7, "week view has 7 day columns on desktop")
+    page.screenshot(path=f"{out}/desktop_calendar_week.png", full_page=True)
+    ctx.close()
+
+    # 7. phones: week as agenda list, day grid usable
+    ctx = browser.new_context(viewport={"width": 390, "height": 844}, locale="sl-SI")
+    ctx.add_cookies([{"name": "sb-127-auth-token", "value": cookie_value, "url": base}])
+    page = ctx.new_page()
+    page.goto(base + "/calendar?view=week", wait_until="networkidle")
+    check(page.locator("section[aria-label]").filter(has_text="Nova rezervacija ob").count() >= 1, "phone week view is an agenda list with quick booking")
+    page.screenshot(path=f"{out}/mobile_calendar_week.png", full_page=True)
+    page.goto(base + "/calendar", wait_until="networkidle")
+    page.screenshot(path=f"{out}/mobile_calendar_day.png", full_page=True)
+    page.goto(base + "/calendar?view=day&new=now", wait_until="networkidle")
+    page.screenshot(path=f"{out}/mobile_calendar_new.png", full_page=True)
+    # tablet
+    page.set_viewport_size({"width": 820, "height": 1180})
+    page.goto(base + "/calendar?view=week", wait_until="networkidle")
+    page.screenshot(path=f"{out}/tablet_calendar_week.png", full_page=False)
     ctx.close()
     browser.close()
 
