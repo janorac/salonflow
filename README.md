@@ -2,7 +2,7 @@
 
 Preprost sistem za naročanje in urnik frizerskih salonov (SaaS). Next.js 16 + Supabase.
 
-Dokumentacija: [ARCHITECTURE.md](ARCHITECTURE.md) · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY.md](SECURITY.md) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
+Dokumentacija: [API.md](API.md) · [ARCHITECTURE.md](ARCHITECTURE.md) · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY.md](SECURITY.md) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
 
 ## Zagon (lokalno)
 
@@ -36,7 +36,7 @@ Ustvarite račun → potrdite e-pošto → vpišite podatke salona.
 ```bash
 npm run check      # typecheck + lint + unit testi
 npm run test:db    # migracije + RLS/rezervacijski testi na lokalnem PostgreSQL (psql, createdb)
-npm run test:ui    # brskalniški testi strani in obrazcev (Python Playwright + Chrome, posnemani Supabase)
+npm run test:ui    # Admin API (HTTP) + brskalniški testi strani in obrazcev (Python Playwright + Chrome, posnemani Supabase)
 npm run build
 ```
 

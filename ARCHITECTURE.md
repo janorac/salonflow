@@ -6,8 +6,9 @@
 Brskalnik (frizer)            Brskalnik (stranka, brez računa)
    │  Supabase Auth seja          │
    ▼                              ▼
-Next.js 16 (Vercel)  ── app/(dashboard), app/book/[slug], app/api/{admin,public}
-   │  lib/booking, lib/availability  (ENA poslovna logika za oba kanala)
+Next.js 16 (Vercel)  ── app/(dashboard) [Server Actions], app/api/admin [Route Handlers], app/book/[slug]
+   │        └──────────── oba sta tanka adapterja ────────────┘
+   │  lib/booking + lib/admin (storitvena plast)  →  lib/availability (pravila)
    │
    ├── supabase (uporabnikov JWT)  → RLS + SECURITY DEFINER RPC z preverjanjem vlog
    └── supabase admin (secret key, samo strežnik) → javni RPC-ji, outbox worker
@@ -38,7 +39,9 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 - `lib/validation` – Zod sheme (skupne za UI in strežnik).
 - `lib/availability` – čist algoritem razpoložljivosti (brez baze); tudi `checkManualSlot` (admin) in `freeIntervalsForDate`.
 - `lib/calendar` – model pogleda koledarja (razponi, postavitev kartic, ločen varnostni čas, prazna polja, seznam po dnevih), parametri URL.
-- `lib/booking` – orkestracija: naloži podatke, izračuna, kliče RPC, preslika napake (23P01 → 409).
+- `lib/booking` – **edina** implementacija življenjskega cikla rezervacije (`service.ts`): validacija (`lib/validation/booking.ts`), ponovitev po idempotenčnem ključu, predpreverjanje z `lib/availability`, klic transakcijske funkcije, preslikava napak v `ServiceResult` z HTTP statusom (`result.ts`).
+- `lib/admin` – storitvena plast za stranke, storitve, urnik/blokade in Pregled; `AdminContext` = Supabase odjemalec uporabnika + salon + vloga.
+- `lib/api/handler.ts` – ovoj za `/api/admin/*`: piškotek ali Bearer, CSRF, članstvo (`X-Salon-Id`), vloge, JSON odgovori. Server Actions in API kličejo isto storitveno plast.
 - `lib/notifications` – predloge (slovenščina), adapterji ponudnikov, worker.
 - `lib/supabase` – `server.ts` (seja uporabnika), `client.ts` (brskalnik), `admin.ts` (`server-only`, secret key).
 - `supabase/migrations` – shema, RLS, funkcije. `tests/sql` – RLS in transakcijski testi na pravem PostgreSQL.

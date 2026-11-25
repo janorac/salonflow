@@ -14,6 +14,9 @@
 | Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` samo v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_` |
 | Javni RPC s spoofanim telefonom pridobi posebne nastavitve stranke | Javno naročanje vedno uporabi privzeto trajanje (`use_customer_preferences = false`) in ne prepiše obstoječega profila stranke |
 | Zloraba javnega obrazca | Rate limiting po IP + salonu na `POST /bookings` in `/cancel` (Faza 6); Zod validacija; omejitev dolžine polj tudi v bazi (CHECK) |
+| CSRF na Admin API | Pisalne zahteve s piškotkom morajo imeti `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF |
+| Predpomnjenje zasebnih odgovorov | API odgovori `Cache-Control: no-store`; Route Handlerji vedno ob zahtevi (`connection()`) |
+| Zloraba API telesa | JSON ≤ 64 KB, `Content-Type` obvezen, Zod validacija vseh polj; cena/trajanje nista sprejeta od odjemalca |
 | XSS | React escaping; brez `dangerouslySetInnerHTML`; e-poštne predloge escapajo vse vrednosti |
 | SQL injection | Samo parametrizirani klici supabase-js/RPC; `search_path = ''` v SECURITY DEFINER funkcijah |
 

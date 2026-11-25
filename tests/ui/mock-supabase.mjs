@@ -5,7 +5,7 @@
 import http from "node:http";
 
 const PORT = Number(process.env.MOCK_PORT ?? 54399);
-const ROLE = process.env.MOCK_ROLE ?? "owner";
+let ROLE = process.env.MOCK_ROLE ?? "owner";
 const SALON = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const now = new Date();
@@ -94,7 +94,18 @@ const ACTIVE = ["confirmed", "in_progress"];
 let seq = 100;
 const conflict = { status: 409, data: { code: "23P01", message: "conflicting key value violates exclusion constraint \"appointments_no_overlap\"", details: null, hint: null } };
 
+const idempotencyKeys = new Map();
 const dynamicRpc = {
+  admin_find_by_idempotency_key: (b) => {
+    const id = idempotencyKeys.get(b.p_key);
+    const a = id && calAppointments.find((x) => x.id === id);
+    return { data: a ? { id: a.id, startAt: a.startAt, idempotentReplay: true } : null };
+  },
+  admin_get_appointment: (b) => {
+    const a = calAppointments.find((x) => x.id === b.p_appointment_id);
+    if (!a) return { status: 400, data: { code: "SF404", message: "Termin ne obstaja." } };
+    return { data: { ...a, salonId: SALON, customer: { ...a.customer, email: null }, createdAt: a.startAt, updatedAt: a.startAt, cancelledAt: null, visit: null } };
+  },
   admin_calendar_data: (b) => ({
     data: {
       timezone: TZ, staffId: "st", settings: calSettings, workingHours: calHours, exceptions: [],
@@ -126,6 +137,7 @@ const dynamicRpc = {
     a.blockEndAt = plusMin(a.startAt, a.durationMinutes + a.bufferMinutes);
     a.note = b.p_note;
     calAppointments.push(a);
+    if (b.p_idempotency_key) idempotencyKeys.set(b.p_idempotency_key, id);
     return { data: { id, startAt: a.startAt, idempotentReplay: false } };
   },
   admin_update_appointment: (b) => {
@@ -172,6 +184,11 @@ const server = http.createServer((req, res) => {
       res.end(data === undefined ? "" : JSON.stringify(data));
     };
     if (url.pathname === "/__writes") return send(200, writes);
+    if (url.pathname === "/__role") {
+      ROLE = url.searchParams.get("role") ?? "owner";
+      tables.salon_memberships[0].role = ROLE;
+      return send(200, { role: ROLE });
+    }
     if (url.pathname === "/auth/v1/user") {
       return send(200, { id: USER, email: "marko@example.com", aud: "authenticated", role: "authenticated", app_metadata: {}, user_metadata: {}, created_at: now.toISOString() });
     }

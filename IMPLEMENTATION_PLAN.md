@@ -1,6 +1,6 @@
 # SalonFlow – načrt implementacije
 
-Stanje: **2026-11-25** (po Fazi 4)
+Stanje: **2026-11-25** (po Fazi 5)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -9,8 +9,8 @@ Stanje: **2026-11-25** (po Fazi 4)
 | 5 (jedro) | `lib/availability` – algoritem prostih terminov + unit testi (DST, odmori, najava) | ✅ (vnaprej, ker je kritičen) |
 | 3 | Upravljanje salona: storitve (CRUD, deaktivacija, vrstni red), stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), tedenski urnik s kopiranjem med dnevi, dopust/prazniki/posebni dnevi, blokade, nastavitve salona in naročanja | ✅ |
 | 4 | ✅ Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | ✅ |
-| 5 | ⏭ naslednja – Admin API endpointi (`/api/admin/*`), `lib/booking` orkestracija, 409 obravnava | |
-| 6 | Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
+| 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. Izjema: `GET /api/admin/analytics` → Faza 8 | ✅ |
+| 6 | ⏭ naslednja – Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
 | 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
 | 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
 
@@ -37,7 +37,7 @@ Stanje: **2026-11-25** (po Fazi 4)
 |---|---|
 | `npm run check` | TypeScript, ESLint, unit testi (vitest) |
 | `npm run test:db` | migracije + RLS/poslovne funkcije na pravem PostgreSQL + test sočasnosti |
-| `npm run test:ui` | vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
+| `npm run test:ui` | Admin API prek HTTP (auth, CSRF, vloge, statusne kode) + vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
 
 ## Predpostavke (dokumentirane odločitve)
 
@@ -60,6 +60,12 @@ Stanje: **2026-11-25** (po Fazi 4)
 17. Varnostni čas zaključenih/odpovedanih terminov se v koledarju ne prikazuje (ne zaseda časa).
 18. Privzeti pogled koledarja je **dan**; na telefonu je tedenski pogled seznam po dnevih.
 19. Vsak odprt obrazec za novo rezervacijo ima svoj `idempotency_key` – dvojni klik ne ustvari dveh terminov.
+20. **Plasti:** `lib/availability` odloča, ali je čas prost (čista pravila); `lib/booking` je edina implementacija življenjskega cikla rezervacije (validacija → ponovitev po ključu → predpreverjanje z `lib/availability` → transakcijska funkcija v bazi → preslikava napak); Server Actions in `/api/admin/*` sta le tanka adapterja.
+21. **Idempotenca** se preveri *pred* predpreverjanjem razpoložljivosti (sicer bi prvotna rezervacija »zasedla« sama sebe); API sprejme ključ v telesu ali v glavi `Idempotency-Key`; ponovitev vrne `200` z `idempotentReplay: true`.
+22. **Izven delovnega časa** v API: `422 outside_working_hours`, dokler odjemalec ne pošlje `allowOutsideWorkingHours: true` (enako kot potrditveno polje v koledarju).
+23. **API avtentikacija:** piškotek seje ali `Authorization: Bearer`; pisanje s piškotkom zahteva `Origin` iste domene (CSRF). `X-Salon-Id` izbere salon pri več članstvih.
+24. Dodaten endpoint `POST /api/admin/appointments/:id/status` (Začni / Ni prišel), ker ga koledar potrebuje in ga specifikacija ne pokrije.
+25. `startAt` se pred shranjevanjem vedno normalizira v UTC.
 
 ## Tehnične opombe / tveganja
 

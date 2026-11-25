@@ -7,6 +7,7 @@ import { NewAppointmentForm, type ServiceOption } from "@/components/calendar/ap
 import { CalendarGrid } from "@/components/calendar/calendar-grid";
 import { CalendarLive } from "@/components/calendar/calendar-live";
 import { LinkButton } from "@/components/ui/controls";
+import { listServices } from "@/lib/admin/services";
 import { requireSalon } from "@/lib/auth/session";
 import { localDateOf } from "@/lib/availability";
 import { gridBounds, shiftDate, viewRange } from "@/lib/calendar";
@@ -34,13 +35,12 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
   const p = parseCalendarParams(await searchParams, { now, timezone: salon.timezone });
   const { days, from, to } = viewRange(p.view, p.date, salon.timezone);
 
-  const [cal, { data: serviceRows }] = await Promise.all([
+  const [cal, serviceRows] = await Promise.all([
     loadCalendar(supabase, salon.salonId, from, to),
-    supabase.from("services").select("id, name, default_duration_minutes, buffer_minutes, price_cents")
-      .eq("salon_id", salon.salonId).eq("is_active", true).order("sort_order").order("name"),
+    listServices({ supabase, salonId: salon.salonId, userId: salon.userId, timezone: salon.timezone, role: salon.role }, { activeOnly: true }),
   ]);
-  const services: ServiceOption[] = (serviceRows ?? []).map((s) => ({
-    id: s.id, name: s.name, durationMinutes: s.default_duration_minutes, bufferMinutes: s.buffer_minutes, priceCents: s.price_cents,
+  const services: ServiceOption[] = (serviceRows.ok ? serviceRows.data : []).map((s) => ({
+    id: s.id, name: s.name, durationMinutes: s.durationMinutes, bufferMinutes: s.bufferMinutes, priceCents: s.priceCents,
   }));
 
   let initialCustomer: { id: string; name: string; phone: string | null } | null = null;

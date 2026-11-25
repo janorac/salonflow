@@ -5,7 +5,9 @@ import { canManage, requireSalon } from "@/lib/auth/session";
 import { checkbox, formValues, optionalText, zodFieldErrors, type FormState } from "@/lib/actions/form-state";
 import { zonedTimeToEpoch } from "@/lib/availability";
 import { toDomainError } from "@/lib/booking/errors";
-import { validateWeek, type DaySchedule, weekToIntervals } from "@/lib/schedule/week";
+import { type DaySchedule } from "@/lib/schedule/week";
+import * as schedule from "@/lib/admin/schedule";
+import { getAdminContext } from "@/lib/admin/session";
 import { createClient } from "@/lib/supabase/server";
 import { normalizePhone, optionalEmailSchema } from "@/lib/validation/common";
 
@@ -75,115 +77,66 @@ export async function saveBookingSettings(_prev: FormState, formData: FormData):
 }
 
 // --------------------------------------------------------------------------- weekly schedule
-const weekSchema = z
-  .array(
-    z.object({
-      weekday: z.number().int().min(1).max(7),
-      open: z.boolean(),
-      intervals: z.array(z.object({ start: z.string(), end: z.string() })).max(6),
-    }),
-  )
-  .length(7);
+// Schedule, exceptions and blocked time are implemented in lib/admin/schedule
+// (shared with /api/admin/schedule and /api/admin/blocked-times).
 
 export async function saveWorkingHours(week: DaySchedule[]): Promise<{ ok: boolean; message: string; dayErrors?: Record<number, string> }> {
-  const salon = await requireSalon();
-  if (!canManage(salon.role)) return { ok: false, message: MANAGER_ONLY };
-  const parsed = weekSchema.safeParse(week);
-  if (!parsed.success) return { ok: false, message: "Urnik ni veljaven." };
-  const dayErrors = validateWeek(parsed.data);
-  if (Object.keys(dayErrors).length) return { ok: false, message: "Popravite označene dneve.", dayErrors };
-
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("admin_save_working_hours", {
-    p_salon_id: salon.salonId,
-    p_intervals: weekToIntervals(parsed.data),
-  });
-  if (error) return { ok: false, message: toDomainError(error).message };
+  const ctx = await getAdminContext();
+  const result = await schedule.saveWeek(ctx, week);
+  if (!result.ok) return { ok: false, message: result.error.message, dayErrors: result.dayErrors };
   refresh();
   return { ok: true, message: "Delovni čas je shranjen." };
 }
 
-// --------------------------------------------------------------------------- closed days / special days
-const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-const exceptionSchema = z
-  .object({
-    kind: z.enum(["closed", "special"]),
-    from: z.string().regex(dateRe, "Izberite datum."),
-    to: z.string().regex(dateRe, "Izberite datum.").or(z.literal("")),
-    start: z.string().optional(),
-    end: z.string().optional(),
-    reason: optionalText(200),
-  })
-  .superRefine((v, ctx) => {
-    if (v.to && v.to < v.from) ctx.addIssue({ code: "custom", path: ["to"], message: "Konec mora biti za začetkom." });
-    if (v.kind === "special") {
-      if (!v.start || !timeRe.test(v.start)) ctx.addIssue({ code: "custom", path: ["start"], message: "Vpišite začetek." });
-      if (!v.end || !timeRe.test(v.end)) ctx.addIssue({ code: "custom", path: ["end"], message: "Vpišite konec." });
-      if (v.start && v.end && v.end <= v.start) ctx.addIssue({ code: "custom", path: ["end"], message: "Konec mora biti za začetkom." });
-    }
-  });
-
 export async function addScheduleException(_prev: FormState, formData: FormData): Promise<FormState> {
-  const salon = await requireSalon();
-  if (!canManage(salon.role)) return { error: MANAGER_ONLY };
+  const ctx = await getAdminContext();
   const values = formValues(formData);
-  const parsed = exceptionSchema.safeParse(values);
-  if (!parsed.success) return { values, fieldErrors: zodFieldErrors(parsed.error) };
-  const d = parsed.data;
-
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_set_schedule_exception", {
-    p_salon_id: salon.salonId,
-    p_from: d.from,
-    p_to: d.to || d.from,
-    p_is_closed: d.kind === "closed",
-    p_start: d.kind === "special" ? d.start : undefined,
-    p_end: d.kind === "special" ? d.end : undefined,
-    p_reason: d.reason ?? undefined,
+  const isClosed = values.kind !== "special";
+  const result = await schedule.setException(ctx, {
+    from: values.from ?? "",
+    to: values.to || undefined,
+    isClosed,
+    start: isClosed ? undefined : values.start,
+    end: isClosed ? undefined : values.end,
+    reason: values.reason || null,
   });
-  if (error) return { values, error: toDomainError(error).message };
+  if (!result.ok) {
+    return { values, error: result.error.fieldErrors ? undefined : result.error.message, fieldErrors: result.error.fieldErrors };
+  }
   refresh();
-  return { ok: true, message: d.kind === "closed" ? `Zaprto: ${data} dni.` : "Poseben delovni čas je shranjen." };
+  return { ok: true, message: isClosed ? `Zaprto: ${result.data.days} dni.` : "Poseben delovni čas je shranjen." };
 }
 
 export async function deleteScheduleExceptions(from: string, to: string): Promise<void> {
-  const salon = await requireSalon();
-  if (!canManage(salon.role) || !dateRe.test(from) || !dateRe.test(to)) return;
-  const supabase = await createClient();
-  await supabase.from("schedule_exceptions").delete()
-    .eq("salon_id", salon.salonId).gte("exception_date", from).lte("exception_date", to);
+  const ctx = await getAdminContext();
+  await schedule.deleteExceptions(ctx, from, to);
   refresh();
 }
 
-// --------------------------------------------------------------------------- blocked time (all members)
-const blockSchema = z
-  .object({
-    date: z.string().regex(dateRe, "Izberite datum."),
-    start: z.string().regex(timeRe, "Vpišite začetek."),
-    end: z.string().regex(timeRe, "Vpišite konec."),
-    reason: optionalText(200),
-  })
-  .refine((v) => v.end > v.start, { path: ["end"], message: "Konec mora biti za začetkom." });
+const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+const timeRe = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export async function addBlockedTime(_prev: FormState, formData: FormData): Promise<FormState> {
-  const salon = await requireSalon();
+  const ctx = await getAdminContext();
   const values = formValues(formData);
-  const parsed = blockSchema.safeParse(values);
-  if (!parsed.success) return { values, fieldErrors: zodFieldErrors(parsed.error) };
-  const { date, start, end, reason } = parsed.data;
+  const fe: Record<string, string> = {};
+  if (!dateRe.test(values.date ?? "")) fe.date = "Izberite datum.";
+  if (!timeRe.test(values.start ?? "")) fe.start = "Vpišite začetek.";
+  if (!timeRe.test(values.end ?? "")) fe.end = "Vpišite konec.";
+  if (Object.keys(fe).length) return { values, fieldErrors: fe };
 
-  const supabase = await createClient();
-  const { data, error } = await supabase.rpc("admin_add_blocked_time", {
-    p_salon_id: salon.salonId,
-    p_start_at: new Date(zonedTimeToEpoch(date, start, salon.timezone)).toISOString(),
-    p_end_at: new Date(zonedTimeToEpoch(date, end, salon.timezone)).toISOString(),
-    p_reason: reason ?? undefined,
+  const result = await schedule.addBlockedTime(ctx, {
+    startAt: new Date(zonedTimeToEpoch(values.date, values.start, ctx.timezone)).toISOString(),
+    endAt: new Date(zonedTimeToEpoch(values.date, values.end, ctx.timezone)).toISOString(),
+    reason: values.reason || null,
   });
-  if (error) return { values, error: toDomainError(error).message };
+  if (!result.ok) {
+    const f = result.error.fieldErrors;
+    return { values, error: f ? undefined : result.error.message,
+      fieldErrors: f ? { start: f.startAt, end: f.endAt, reason: f.reason } : undefined };
+  }
   refresh();
-  const overlaps = (data as { overlappingAppointments?: number } | null)?.overlappingAppointments ?? 0;
+  const overlaps = result.data.overlappingAppointments;
   return {
     ok: true,
     message:
@@ -194,9 +147,7 @@ export async function addBlockedTime(_prev: FormState, formData: FormData): Prom
 }
 
 export async function deleteBlockedTime(id: string): Promise<void> {
-  const salon = await requireSalon();
-  if (!canManage(salon.role) || !z.uuid().safeParse(id).success) return;
-  const supabase = await createClient();
-  await supabase.from("blocked_times").delete().eq("id", id).eq("salon_id", salon.salonId);
+  const ctx = await getAdminContext();
+  await schedule.deleteBlockedTime(ctx, id);
   refresh();
 }

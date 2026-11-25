@@ -3,38 +3,26 @@ import Link from "next/link";
 import { CalendarCheck, CalendarDays, CalendarPlus, Clock, Euro, Hourglass, Lock, UserPlus, XCircle } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Badge, LinkButton } from "@/components/ui/controls";
-import { requireSalon } from "@/lib/auth/session";
-import { freeIntervalsForDate, localDateOf } from "@/lib/availability";
-import { toAvailabilityData, viewRange } from "@/lib/calendar";
-import { loadCalendar } from "@/lib/calendar/load";
+import { getDashboard } from "@/lib/admin/dashboard";
+import { getAdminContext } from "@/lib/admin/session";
 import { calendarHref } from "@/lib/calendar/params";
-import { createClient } from "@/lib/supabase/server";
 import { formatDuration, formatLongDate, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
 
 export const metadata: Metadata = { title: "Pregled" };
 
 export default async function DashboardPage() {
-  const salon = await requireSalon();
-  const supabase = await createClient();
+  const ctx = await getAdminContext();
   const now = new Date();
-  const today = localDateOf(now.getTime(), salon.timezone);
-  const { from, to } = viewRange("day", today, salon.timezone);
-  const cal = await loadCalendar(supabase, salon.salonId, from, to);
-
-  const appointments = cal.appointments.filter((a) => localDateOf(Date.parse(a.startAt), salon.timezone) === today);
-  const active = appointments.filter((a) => a.status !== "cancelled");
-  const cancelled = appointments.length - active.length;
-  const next = active.find((a) => a.status === "confirmed" && Date.parse(a.startAt) > now.getTime());
-  const revenue = appointments.filter((a) => a.status === "completed").reduce((s, a) => s + a.priceCents, 0);
-  // remaining free working time today (same availability rules as booking)
-  const freeLeft = freeIntervalsForDate(toAvailabilityData(cal, { durationMinutes: 0, bufferMinutes: 0 }), today)
-    .reduce((s, i) => s + Math.max(0, i.end - Math.max(i.start, now.getTime())), 0) / 60_000;
+  const result = await getDashboard(ctx, now);
+  if (!result.ok) throw new Error(result.error.message);
+  const { date: today, appointments, visitCount, cancelledCount, nextAppointment: next, freeMinutesLeft: freeLeft, revenueCents: revenue } = result.data;
+  const salon = { timezone: ctx.timezone };
 
   const stats = [
-    { label: "Današnji obiski", value: String(active.length), icon: CalendarCheck },
+    { label: "Današnji obiski", value: String(visitCount), icon: CalendarCheck },
     { label: "Naslednja stranka", value: next ? formatTime(next.startAt, salon.timezone) : "—", icon: Clock },
     { label: "Še prosto danes", value: freeLeft >= 1 ? formatDuration(freeLeft) : "—", icon: Hourglass },
-    { label: "Odpovedi danes", value: String(cancelled), icon: XCircle },
+    { label: "Odpovedi danes", value: String(cancelledCount), icon: XCircle },
     { label: "Prihodek danes", value: formatPrice(revenue), icon: Euro },
   ];
 

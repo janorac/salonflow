@@ -142,7 +142,7 @@ with sync_playwright() as p:
     page.select_option("#serviceId", "a0000000-0000-4000-8000-000000000001")
     page.screenshot(path=f"{out}/desktop_calendar_new.png", full_page=True)
     page.get_by_role("button", name="Shrani rezervacijo").click()
-    page.wait_for_url(re.compile(r".*appt=e0000000-0000-4000-8000-000000000100"))
+    page.wait_for_url(re.compile(r".*appt=e0000000-0000-4000-8000-000000000\d{3}"))
     c = rpc_calls("admin_create_appointment")
     check(bool(c) and c[-1]["body"]["p_customer_id"] == "c0000000-0000-4000-8000-000000000001"
           and c[-1]["body"]["p_source"] == "manual" and len(c[-1]["body"]["p_idempotency_key"]) >= 30
@@ -192,10 +192,11 @@ with sync_playwright() as p:
     page.screenshot(path=f"{out}/desktop_calendar_detail.png", full_page=True)
     page.get_by_role("link", name="Uredi / premakni").click()
     page.wait_for_selector("text=Uredi ali premakni termin")
+    updates_before = len(rpc_calls("admin_update_appointment"))
     page.select_option("#edit-time", "09:00")  # overlaps completed? no – completed is not active; overlaps new 09:30 booking
     page.get_by_role("button", name="Shrani spremembe").click()
     page.wait_for_selector("text=Ta čas je že zaseden")
-    check(len(rpc_calls("admin_update_appointment")) == 0, "move onto another booking is rejected by the pre-check")
+    check(len(rpc_calls("admin_update_appointment")) == updates_before, "move onto another booking is rejected by the pre-check")
     page.select_option("#edit-time", "10:15")
     page.get_by_role("button", name="Shrani spremembe").click()
     page.wait_for_url(re.compile(r".*appt=e0000000-0000-4000-8000-000000000002$"))
