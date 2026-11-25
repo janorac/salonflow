@@ -7,8 +7,8 @@ Stanje: **2026-11-25**
 | 1 | Next.js 16, TS, Tailwind 4, UI komponente, Supabase klienti, `proxy.ts`, prijava/registracija/odjava, onboarding salona, ogrodje navigacije, dashboard z dejanskimi podatki | ✅ |
 | 2 | Migracije, RLS, sestavljeni FK, exclusion constraint, poslovne funkcije, outbox, seed, SQL testi | ✅ |
 | 5 (jedro) | `lib/availability` – algoritem prostih terminov + unit testi (DST, odmori, najava) | ✅ (vnaprej, ker je kritičen) |
-| 3 | Upravljanje salona: storitve, stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), delovni urnik s kopiranjem med dnevi, izjeme, nastavitve | ⏭ naslednja |
-| 4 | Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | |
+| 3 | Upravljanje salona: storitve (CRUD, deaktivacija, vrstni red), stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), tedenski urnik s kopiranjem med dnevi, dopust/prazniki/posebni dnevi, blokade, nastavitve salona in naročanja | ✅ |
+| 4 | ⏭ naslednja – Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | |
 | 5 | Admin API endpointi (`/api/admin/*`), `lib/booking` orkestracija, 409 obravnava | |
 | 6 | Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
 | 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
@@ -31,6 +31,14 @@ Stanje: **2026-11-25**
 | 11 | Brez e-pošte ni e-poštnega obvestila | SQL | ✅ |
 | 12 | Neznanec ne pride do podatkov strank | SQL (anon brez pravic, javni podatki brez PII) | ✅ |
 
+## Testiranje
+
+| Ukaz | Kaj preveri |
+|---|---|
+| `npm run check` | TypeScript, ESLint, unit testi (vitest) |
+| `npm run test:db` | migracije + RLS/poslovne funkcije na pravem PostgreSQL + test sočasnosti |
+| `npm run test:ui` | vse strani (namizje + telefon) in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
+
 ## Predpostavke (dokumentirane odločitve)
 
 1. **Ena prijava = en salon** v MVP (`requireSalon` vzame prvo članstvo). Shema podpira več.
@@ -41,6 +49,11 @@ Stanje: **2026-11-25**
 6. **Exclusion constraint** velja za `confirmed` in `in_progress`; `no_show`/`completed` termina ne blokirata.
 7. **Opomnik** se ne načrtuje, če bi bil manj kot 30 min v prihodnosti.
 8. Supabase ključi: nova shema `sb_publishable_…` / `sb_secret_…`.
+9. Posebni delovni dan **zamenja** redni urnik za tisti datum; vnos za isti datum prepiše prejšnjega.
+10. Blokado lahko doda vsak član salona, odstrani pa lastnik/vodja. Blokada čez obstoječo rezervacijo je dovoljena, vendar prikaže opozorilo (rezervacija ostane).
+11. Predlog trajanja se pokaže šele po 3 obiskih in razliki ≥ 5 min; zaokrožen na 5 min; uveljavi se samo s klikom.
+12. Stranko je mogoče izbrisati le, če nima rezervacij (anonimizacija po GDPR pride v Fazi 8).
+13. Čas se izbira s spustnimi seznami v 24-urnem zapisu (neodvisno od jezika brskalnika).
 
 ## Tehnične opombe / tveganja
 

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { CalendarCheck, Clock, Euro, XCircle } from "lucide-react";
+import { CalendarCheck, Clock, Euro, Lock, UserPlus, XCircle } from "lucide-react";
+import { LinkButton } from "@/components/ui/controls";
 import { Card, CardTitle } from "@/components/ui/card";
 import { requireSalon } from "@/lib/auth/session";
 import { addDays, localDateOf, zonedTimeToEpoch } from "@/lib/availability";
@@ -55,6 +56,11 @@ export default async function DashboardPage() {
         <p className="text-ink-muted first-letter:uppercase">{formatLongDate(now, salon.timezone)}</p>
         <h1 className="text-3xl font-semibold tracking-tight">Dober dan</h1>
       </header>
+
+      <section aria-label="Hitre akcije" className="grid gap-3 sm:grid-cols-2 lg:flex">
+        <LinkButton href="/customers/new" size="lg" variant="secondary"><UserPlus aria-hidden /> Nova stranka</LinkButton>
+        <LinkButton href="/settings/absences#blokada" size="lg" variant="secondary"><Lock aria-hidden /> Blokiraj termin</LinkButton>
+      </section>
 
       <section aria-label="Povzetek dneva" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {stats.map(({ label, value, icon: Icon }) => (

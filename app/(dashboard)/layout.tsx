@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { LogOut, Scissors } from "lucide-react";
-import { BottomNav, SideNav } from "@/components/layout/app-nav";
+import { BottomNav, BottomNavList, SideNav, SideNavList } from "@/components/layout/app-nav";
 import { Button } from "@/components/ui/button";
 import { requireSalon } from "@/lib/auth/session";
 import { signOut } from "../(auth)/login/actions";
@@ -42,7 +42,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <p className="text-sm text-ink-muted">SalonFlow</p>
           </div>
         </div>
-        <SideNav />
+        <Suspense fallback={<SideNavList pathname="" />}>
+          <SideNav />
+        </Suspense>
         <form action={signOut} className="mt-auto">
           <Button type="submit" variant="ghost" block className="justify-start">
             <LogOut aria-hidden /> Odjava
@@ -69,7 +71,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </Suspense>
         </main>
       </div>
-      <BottomNav />
+      <Suspense fallback={<BottomNavList pathname="" />}>
+        <BottomNav />
+      </Suspense>
     </div>
   );
 }

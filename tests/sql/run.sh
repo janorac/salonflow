@@ -15,5 +15,7 @@ for f in supabase/migrations/*.sql; do
   $PSQL -d "$DB" -f "$f"
 done
 $PSQL -d "$DB" -f supabase/seed.sql >/dev/null
-$PSQL -o /dev/null -d "$DB" -f tests/sql/10_rls_and_booking.test.sql 2>&1 | sed "s/^psql:[^ ]* //"
+for t in tests/sql/*.test.sql; do
+  $PSQL -o /dev/null -d "$DB" -f "$t" 2>&1 | sed "s/^psql:[^ ]* //"
+done
 bash tests/sql/concurrency.sh "$DB"

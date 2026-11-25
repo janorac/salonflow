@@ -3,6 +3,7 @@
 Migracije: `supabase/migrations/`
 1. `20261125000001_core_schema.sql` – tipi, tabele, omejitve, indeksi
 2. `20261125000002_security_and_functions.sql` – RLS, pravice, poslovne funkcije, outbox worker
+3. `20261125000003_salon_management.sql` – urnik, izjeme, blokade, vrstni red storitev, povzetek stranke
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 
@@ -56,6 +57,11 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `admin_set_appointment_status` | authenticated | `in_progress`, `no_show` |
 | `admin_complete_appointment` | authenticated | Zaključek + `visits` + audit pri spremembi cene |
 | `customer_duration_stats(salon, customer)` | authenticated | Povprečno dejansko trajanje (samo predlog) |
+| `customer_service_summary(customer)` | authenticated (RLS) | Po storitvah: privzeto/posebno trajanje, št. obiskov, povprečje |
+| `admin_save_working_hours(salon, intervals)` | owner/manager | Atomično zamenja tedenski urnik, zavrne prekrivanja |
+| `admin_set_schedule_exception(salon, od, do, zaprto, …)` | owner/manager | Dopust/praznik/poseben dan za razpon (≤ 3 mesece) |
+| `admin_add_blocked_time(salon, od, do, razlog)` | vsi člani | Blokada; vrne število prekritih rezervacij |
+| `admin_move_service(service, ±1)` | owner/manager | Spremeni vrstni red |
 | `claim_notifications`, `mark_notification_sent/failed` | service_role | Worker: `FOR UPDATE SKIP LOCKED`, eksponentni backoff, maks. 5 poskusov, žeton se po pošiljanju izbriše iz payloada |
 
 ## Kode napak

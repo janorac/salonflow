@@ -9,7 +9,11 @@ function isActive(pathname: string, href: string) {
 }
 
 export function SideNav() {
-  const pathname = usePathname();
+  return <SideNavList pathname={usePathname()} />;
+}
+
+/** Pure list (also used as the Suspense fallback while the URL is resolved). */
+export function SideNavList({ pathname }: { pathname: string }) {
   return (
     <nav aria-label="Glavni meni" className="space-y-1">
       {NAV_ITEMS.map(({ href, label, icon: Icon }) => (
@@ -31,7 +35,10 @@ export function SideNav() {
 }
 
 export function BottomNav() {
-  const pathname = usePathname();
+  return <BottomNavList pathname={usePathname()} />;
+}
+
+export function BottomNavList({ pathname }: { pathname: string }) {
   const items = NAV_ITEMS.filter((i) => i.primary);
   return (
     <nav

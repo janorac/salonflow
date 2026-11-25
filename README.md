@@ -36,6 +36,7 @@ Ustvarite račun → potrdite e-pošto → vpišite podatke salona.
 ```bash
 npm run check      # typecheck + lint + unit testi
 npm run test:db    # migracije + RLS/rezervacijski testi na lokalnem PostgreSQL (psql, createdb)
+npm run test:ui    # brskalniški testi strani in obrazcev (Python Playwright + Chrome, posnemani Supabase)
 npm run build
 ```
 

@@ -19,3 +19,16 @@ export const STATUS_LABELS = {
 } as const;
 
 export type AppointmentStatus = keyof typeof STATUS_LABELS;
+
+/** Slovenian plural forms: [1, 2, 3–4, 0/5+] by n mod 100. */
+export function pluralSl(n: number, forms: [string, string, string, string]): string {
+  const m = Math.abs(n) % 100;
+  const form = m === 1 ? forms[0] : m === 2 ? forms[1] : m === 3 || m === 4 ? forms[2] : forms[3];
+  return `${n} ${form}`;
+}
+
+export function formatDateTime(iso: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("sl-SI", {
+    day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone,
+  }).format(new Date(iso));
+}
