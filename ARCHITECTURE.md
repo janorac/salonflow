@@ -1,0 +1,53 @@
+# SalonFlow – arhitektura
+
+## Pregled
+
+```
+Brskalnik (frizer)            Brskalnik (stranka, brez računa)
+   │  Supabase Auth seja          │
+   ▼                              ▼
+Next.js 16 (Vercel)  ── app/(dashboard), app/book/[slug], app/api/{admin,public}
+   │  lib/booking, lib/availability  (ENA poslovna logika za oba kanala)
+   │
+   ├── supabase (uporabnikov JWT)  → RLS + SECURITY DEFINER RPC z preverjanjem vlog
+   └── supabase admin (secret key, samo strežnik) → javni RPC-ji, outbox worker
+            ▼
+Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
+   └── Realtime (postgres_changes za frizerja, prek RLS)
+```
+
+## Ključne odločitve
+
+| Tema | Odločitev | Razlog |
+|---|---|---|
+| Multi-tenant | Ena baza, `salon_id` na vsakem zapisu, **sestavljeni tuji ključi** `(salon_id, x_id)` | Baza sama prepreči povezavo zapisov različnih salonov |
+| Pisanje rezervacij | Samo prek PostgreSQL funkcij (`admin_create_appointment`, `public_create_booking`, …) | Cena, trajanje, varnostni čas in status določi strežnik; ena transakcija = rezervacija + stranka + obvestila |
+| Trajanje | `resolve_service_duration()` v SQL je edini vir formule `trajanje + varnostni čas` | Ni podvajanja med javnim in admin kanalom |
+| Prosti termini | `lib/availability` (čista TS funkcija) – isti algoritem za koledar in javno stran | Testabilno, brez I/O; podatke dobi iz enega RPC-ja |
+| Dvojne rezervacije | `EXCLUDE USING gist (staff_id =, tstzrange(start_at, block_end_at,'[)') &&)` za `confirmed`/`in_progress` + zaklep vrstice frizerja | Zadnja obramba ne glede na aplikacijo; konflikt → HTTP 409 |
+| Idempotentnost | `appointments.idempotency_key` UNIQUE po salonu | Ponovljen POST vrne obstoječo rezervacijo |
+| Javni dostop | anon nima nobenih pravic na tabelah; javni endpointi kličejo RPC-je, ki so izvršljivi **samo** za `service_role`, prek strežnika | Javni klient ne more obiti validacije, rate limitinga in preverjanja razpoložljivosti |
+| Časovni pas | Shranjujemo `timestamptz` (UTC); urnik je lokalni `TIME` v `salons.timezone`; pretvorba z `@date-fns/tz` | Pravilno ob prehodu na poletni/zimski čas |
+| Obvestila | Transakcijski outbox → worker (Route Handler + cron) → SMS/e-pošta prek adapterjev | Rezervacija se nikoli ne izgubi, če ponudnik ne deluje |
+| Odpoved stranke | Naključni žeton v SMS povezavi, v bazi le SHA-256 hash | Brez računa, brez razkritja ID-jev |
+| Avtentikacija | Supabase Auth (e-pošta + geslo), `@supabase/ssr`, `proxy.ts` osvežuje sejo, strežnik preverja z `getClaims()` | Next.js 16 konvencija (middleware → proxy) |
+
+## Plasti
+
+- `app/` – samo UI in tanki Route Handlerji/Server Actions (validacija z Zod → klic `lib/`).
+- `lib/validation` – Zod sheme (skupne za UI in strežnik).
+- `lib/availability` – čist algoritem razpoložljivosti (brez baze).
+- `lib/booking` – orkestracija: naloži podatke, izračuna, kliče RPC, preslika napake (23P01 → 409).
+- `lib/notifications` – predloge (slovenščina), adapterji ponudnikov, worker.
+- `lib/supabase` – `server.ts` (seja uporabnika), `client.ts` (brskalnik), `admin.ts` (`server-only`, secret key).
+- `supabase/migrations` – shema, RLS, funkcije. `tests/sql` – RLS in transakcijski testi na pravem PostgreSQL.
+
+## Realtime
+
+- Frizer: `postgres_changes` na `appointments` in `blocked_times` s filtrom `salon_id=eq.<id>`; Realtime spoštuje RLS.
+- Javna stran: ne posluša tabel (anon nima dostopa). Ob izbiri datuma in pred potrditvijo ponovno pridobi termine; ob 409 ponudi osvežitev. (Morebitni kasnejši dodatek: Realtime *broadcast* kanal na salon z dogodkom brez osebnih podatkov.)
+
+## Prihodnje razširitve
+
+- Več frizerjev: `staff_id` je že na vseh urnikih in rezervacijah; omejitev »en frizer« je samo v UI/onboardingu.
+- Trgovina: `products`, `inventory_movements` (pripravljeno v shemi), košarica/plačila kasneje.

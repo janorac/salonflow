@@ -1,36 +1,53 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# SalonFlow
 
-## Getting Started
+Preprost sistem za naročanje in urnik frizerskih salonov (SaaS). Next.js 16 + Supabase.
 
-First, run the development server:
+Dokumentacija: [ARCHITECTURE.md](ARCHITECTURE.md) · [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md) · [SECURITY.md](SECURITY.md) · [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
+
+## Zagon (lokalno)
+
+Potrebujete Node.js 20.9+ in Supabase projekt (oblak ali `supabase start` z Dockerjem).
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env.local      # vpišite URL in ključe Supabase projekta
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### Baza
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Supabase CLI (priporočeno):**
+```bash
+npx supabase login
+npx supabase link --project-ref <project-ref>
+npx supabase db push            # uporabi supabase/migrations
+```
+Ali v Supabase **SQL Editor** zaženite obe datoteki iz `supabase/migrations/` po vrsti, nato po želji `supabase/seed.sql` (demo salon `demo-salon`).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+V Supabase → Authentication → URL Configuration nastavite *Site URL* (npr. `http://localhost:3000`) in dodajte `http://localhost:3000/auth/confirm` med *Redirect URLs*.
 
-## Learn More
+### Aplikacija
+```bash
+npm run dev                     # http://localhost:3000
+```
+Ustvarite račun → potrdite e-pošto → vpišite podatke salona.
 
-To learn more about Next.js, take a look at the following resources:
+## Preverjanje
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+```bash
+npm run check      # typecheck + lint + unit testi
+npm run test:db    # migracije + RLS/rezervacijski testi na lokalnem PostgreSQL (psql, createdb)
+npm run build
+```
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Struktura
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+app/(auth)/login        prijava in registracija
+app/onboarding          ustvarjanje salona
+app/(dashboard)/*       Pregled, Koledar, Stranke, Storitve, Izdelki, Statistika, Nastavitve
+lib/availability        algoritem prostih terminov (en za vse kanale)
+lib/booking             preslikava napak, orkestracija rezervacij
+lib/supabase            server / browser / admin (server-only) klienti
+supabase/migrations     shema, RLS, funkcije
+tests/unit, tests/sql   vitest + SQL testi
+```

@@ -1,0 +1,69 @@
+# SalonFlow – podatkovni model
+
+Migracije: `supabase/migrations/`
+1. `20261125000001_core_schema.sql` – tipi, tabele, omejitve, indeksi
+2. `20261125000002_security_and_functions.sql` – RLS, pravice, poslovne funkcije, outbox worker
+
+Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
+
+## Pravila
+
+- Vsi ključi `uuid`, vsi časi `timestamptz`, cene v **centih** (`integer`).
+- Vsaka tabela salona ima `salon_id`; povezave so **sestavljeni tuji ključi** `(salon_id, x_id) → x(salon_id, id)`, zato baza zavrne npr. rezervacijo stranke salona B v salonu A.
+- Delovni urnik je lokalni čas (`time`) v `salons.timezone` (privzeto `Europe/Ljubljana`).
+- Rezervacija hrani **posnetek** trajanja, varnostnega časa in cene → sprememba storitve ne spremeni zgodovine.
+
+## Tabele
+
+| Tabela | Namen | Posebnosti |
+|---|---|---|
+| `salons` | Salon (najemnik) | `slug` unikaten, regex `a-z0-9-` |
+| `salon_settings` | 1:1 nastavitve | min. najava 60 min, maks. 60 dni, interval 15 min, opomnik 24 h |
+| `salon_memberships` | Uporabnik ↔ salon + vloga | `unique(salon_id,user_id)`, enum `owner/manager/employee`, brez pisanja za `authenticated` |
+| `staff_members` | Frizerji | MVP: en aktiven |
+| `customers` | CRM | `phone_normalized` E.164, `unique(salon_id, phone_normalized)` |
+| `services` | Storitve | `default_duration_minutes`, `buffer_minutes` (= »Varnostni čas«), `is_bookable_online`, `sort_order` |
+| `customer_service_preferences` | Posebne nastavitve stranke | `unique(customer_id, service_id)` |
+| `working_hours` | Tedenski urnik | ISO dan 1–7, več intervalov na dan |
+| `schedule_exceptions` | Dopust, prazniki, posebni dnevi | zaprto **ali** interval; posebni intervali **zamenjajo** redni urnik tisti dan |
+| `blocked_times` | Odmori, odsotnosti | GiST indeks na intervalu |
+| `appointments` | Rezervacije | glej spodaj |
+| `visits` | Dejanski obisk | `actual_duration_minutes` generiran stolpec |
+| `notification_outbox` | Čakalna vrsta obvestil | `pending → processing → sent / failed (retry) / cancelled` |
+| `audit_logs` | Občutljive spremembe | ustvarjanje salona, ročna sprememba cene |
+| `products`, `inventory_movements` | Priprava za trgovino | brez UI v MVP |
+
+### appointments
+
+- `service_end_at = start_at + duration`, `block_end_at = service_end_at + buffer` (CHECK).
+- `EXCLUDE USING gist (staff_id WITH =, tstzrange(start_at, block_end_at,'[)') WITH &&) WHERE status IN ('confirmed','in_progress')`
+- `idempotency_key` unikaten po salonu; `cancellation_token_hash` = SHA-256 naključnega žetona.
+- Enum statusi: `confirmed`, `in_progress`, `completed`, `cancelled`, `no_show`; vir: `online`, `manual`, `phone`.
+
+## Funkcije
+
+| Funkcija | Kdo | Opis |
+|---|---|---|
+| `is_salon_member(salon)`, `has_salon_role(salon, roles[])` | RLS | Preverjanje članstva/vloge |
+| `create_salon(name, slug, staff_name)` | authenticated | Salon + nastavitve + owner + frizer + privzeti urnik pon–pet 8–16 |
+| `_resolve_service_duration(...)` | interno | **Edina** implementacija formule trajanja |
+| `admin_availability_data(...)` / `public_availability_data(slug, ...)` | authenticated / service_role | Vhod za `lib/availability` (urnik, izjeme, zasedeni intervali **brez osebnih podatkov**) |
+| `public_salon(slug)` | service_role | Javni profil in storitve |
+| `admin_create_appointment(...)` | authenticated | Ročna/telefonska rezervacija, uporabi posebne nastavitve stranke |
+| `public_create_booking(...)` | service_role | Javna rezervacija: najde/ustvari stranko po telefonu (obstoječe ne spreminja), privzeto trajanje, min. najava, outbox |
+| `admin_cancel_appointment`, `public_cancel_booking(token)` | authenticated / service_role | Odpoved, preklic opomnikov, obvestilo |
+| `admin_reschedule_appointment` | authenticated | Premik (posnetek trajanja ostane), nov žeton, obvestilo |
+| `admin_set_appointment_status` | authenticated | `in_progress`, `no_show` |
+| `admin_complete_appointment` | authenticated | Zaključek + `visits` + audit pri spremembi cene |
+| `customer_duration_stats(salon, customer)` | authenticated | Povprečno dejansko trajanje (samo predlog) |
+| `claim_notifications`, `mark_notification_sent/failed` | service_role | Worker: `FOR UPDATE SKIP LOCKED`, eksponentni backoff, maks. 5 poskusov, žeton se po pošiljanju izbriše iz payloada |
+
+## Kode napak
+
+| SQLSTATE | HTTP | Pomen |
+|---|---|---|
+| `23P01` | 409 | Prekrivanje rezervacij (exclusion constraint) |
+| `SF409` | 409 | Termin v blokiranem času |
+| `SF403` / `42501` | 403 | Ni pravic |
+| `SF404` | 404 | Ne obstaja / ni na voljo |
+| `SF422` | 422 | Neveljavna zahteva (npr. premalo vnaprej) |

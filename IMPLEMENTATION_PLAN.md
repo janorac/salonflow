@@ -1,0 +1,49 @@
+# SalonFlow – načrt implementacije
+
+Stanje: **2026-11-25**
+
+| Faza | Vsebina | Stanje |
+|---|---|---|
+| 1 | Next.js 16, TS, Tailwind 4, UI komponente, Supabase klienti, `proxy.ts`, prijava/registracija/odjava, onboarding salona, ogrodje navigacije, dashboard z dejanskimi podatki | ✅ |
+| 2 | Migracije, RLS, sestavljeni FK, exclusion constraint, poslovne funkcije, outbox, seed, SQL testi | ✅ |
+| 5 (jedro) | `lib/availability` – algoritem prostih terminov + unit testi (DST, odmori, najava) | ✅ (vnaprej, ker je kritičen) |
+| 3 | Upravljanje salona: storitve, stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), delovni urnik s kopiranjem med dnevi, izjeme, nastavitve | ⏭ naslednja |
+| 4 | Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | |
+| 5 | Admin API endpointi (`/api/admin/*`), `lib/booking` orkestracija, 409 obravnava | |
+| 6 | Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
+| 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
+| 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
+
+## Testna pokritost obveznih scenarijev (§15)
+
+| # | Scenarij | Kje | Stanje |
+|---|---|---|---|
+| 1 | Sočasna rezervacija istega termina | `tests/sql/concurrency.sh` (10 vzporednih odjemalcev → 1 uspe) | ✅ |
+| 2 | Rezervacija med odmorom | SQL (`SF409`) + unit | ✅ |
+| 3 | Izven delovnega časa | unit (`isSlotAvailable`) | ✅ |
+| 4 | Individualno trajanje | SQL (admin 20 min, javno 30+5) + unit | ✅ |
+| 5 | Sprememba privzetega trajanja ne spremeni zgodovine | SQL | ✅ |
+| 6 | Odpoved sprosti termin | SQL | ✅ |
+| 7 | Salon A → podatki salona B | SQL (RLS, FK, funkcije) | ✅ |
+| 8 | SMS ponudnik ne deluje | SQL (outbox retry, rezervacija ostane) | ✅ baza / Faza 7 worker |
+| 9 | Podvojena zahteva | SQL (`idempotency_key`) | ✅ |
+| 10 | Poletni/zimski čas | unit | ✅ |
+| 11 | Brez e-pošte ni e-poštnega obvestila | SQL | ✅ |
+| 12 | Neznanec ne pride do podatkov strank | SQL (anon brez pravic, javni podatki brez PII) | ✅ |
+
+## Predpostavke (dokumentirane odločitve)
+
+1. **Ena prijava = en salon** v MVP (`requireSalon` vzame prvo članstvo). Shema podpira več.
+2. **Registracija frizerja** je odprta (SaaS onboarding); po potrditvi e-pošte uporabnik ustvari salon.
+3. **Admin lahko rezervira tudi izven delovnega časa** (npr. dogovor po telefonu); prekrivanje z drugimi termini in blokadami je vedno prepovedano.
+4. **Javno naročanje** nikoli ne uporabi posebnih nastavitev stranke in ne spreminja obstoječega profila (identiteta ni preverjena).
+5. **Žeton za odpoved** se v čistopisu nahaja le v payloadu potrditvenega obvestila in se po pošiljanju izbriše.
+6. **Exclusion constraint** velja za `confirmed` in `in_progress`; `no_show`/`completed` termina ne blokirata.
+7. **Opomnik** se ne načrtuje, če bi bil manj kot 30 min v prihodnosti.
+8. Supabase ključi: nova shema `sb_publishable_…` / `sb_secret_…`.
+
+## Tehnične opombe / tveganja
+
+- Next.js 16 ima vklopljen **Cache Components** in *Partial Prerendering*: vsi dostopi do sej so v `<Suspense>`; `middleware.ts` se zdaj imenuje `proxy.ts`.
+- SMS ponudnik za Slovenijo še ni izbran – adapter bo zamenljiv (predlogi v Fazi 7).
+- Realtime na javni strani ni neposredno (anon nima dostopa do tabel); javna stran osveži termine ob izbiri in ob konfliktu 409.
