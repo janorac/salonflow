@@ -1,5 +1,6 @@
 import { adminRoute, readJson, respond } from "@/lib/api/handler";
 import { createAppointment } from "@/lib/booking/service";
+import { kickOutbox } from "@/lib/notifications/run";
 
 /**
  * POST /api/admin/appointments
@@ -14,5 +15,6 @@ export const POST = adminRoute(async (req, ctx) => {
   const body = (parsed.body && typeof parsed.body === "object" ? parsed.body : {}) as Record<string, unknown>;
   const headerKey = req.headers.get("idempotency-key");
   const result = await createAppointment(ctx, { ...body, idempotencyKey: body.idempotencyKey ?? headerKey ?? undefined });
+  if (result.ok) kickOutbox();
   return respond(result, result.ok ? { Location: `/api/admin/appointments/${result.data.id}` } : {});
 });

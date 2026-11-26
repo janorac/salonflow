@@ -73,3 +73,25 @@ if [ "$ALLOWED" = "5" ]; then
 else
   echo "FAILED: rate limit under concurrency allowed $ALLOWED of 12 (expected 5)"; exit 1
 fi
+
+# Outbox: 4 workers claim at the same moment from 40 due messages -> every message is claimed
+# exactly once (no double processing), all 40 are taken.
+APPT=$($PSQL -c "select id from public.appointments order by created_at limit 1")
+$PSQL -c "update public.notification_outbox set scheduled_at = now() + interval '100 days' where status in ('pending','failed','processing');
+  insert into public.notification_outbox (salon_id, appointment_id, channel, recipient, template_key, payload)
+  select a.salon_id, a.id, 'sms', '+38640000000', 'booking_cancelled', '{}'::jsonb from public.appointments a, generate_series(1, 40)
+   where a.id = '$APPT';" >/dev/null
+OUT=$(mktemp)
+for i in $(seq 1 4); do
+  $PSQL -c "set role service_role; select pg_sleep(0.2); select id from public.claim_notifications(20, '{sms}');" 2>/dev/null >> "$OUT" &
+done
+wait
+TOTAL=$(grep -cE '^[0-9a-f-]{36}$' "$OUT")
+UNIQUE=$(grep -E '^[0-9a-f-]{36}$' "$OUT" | sort -u | grep -c .)
+ATTEMPTS=$($PSQL -c "select max(attempts) from public.notification_outbox where recipient = '+38640000000'")
+rm -f "$OUT"
+if [ "$TOTAL" = "40" ] && [ "$UNIQUE" = "40" ] && [ "$ATTEMPTS" = "1" ]; then
+  echo "ok - 4 parallel workers: 40 messages claimed exactly once (no double processing)"
+else
+  echo "FAILED: parallel outbox claim total=$TOTAL unique=$UNIQUE max_attempts=$ATTEMPTS"; exit 1
+fi

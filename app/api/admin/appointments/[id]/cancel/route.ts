@@ -1,5 +1,6 @@
 import { adminRoute, readJson, respond } from "@/lib/api/handler";
 import { cancelAppointment } from "@/lib/booking/service";
+import { kickOutbox } from "@/lib/notifications/run";
 
 /** POST /api/admin/appointments/:id/cancel – body (optional): { notify?: boolean } */
 export const POST = adminRoute<{ id: string }>(async (req, ctx, { id }) => {
@@ -9,5 +10,7 @@ export const POST = adminRoute<{ id: string }>(async (req, ctx, { id }) => {
     if ("response" in parsed) return parsed.response;
     body = parsed.body;
   }
-  return respond(await cancelAppointment(ctx, id, body));
+  const result = await cancelAppointment(ctx, id, body);
+  if (result.ok) kickOutbox();
+  return respond(result);
 });

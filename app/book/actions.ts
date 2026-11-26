@@ -7,6 +7,7 @@ import { formValues, type FormState } from "@/lib/actions/form-state";
 import { RATE_LIMITED_MESSAGE } from "@/lib/api/public";
 import { checkRateLimits, clientIp } from "@/lib/api/rate-limit";
 import { cancelPublicBooking, createPublicBooking, type PublicBookingResult } from "@/lib/booking/public";
+import { kickOutbox } from "@/lib/notifications/run";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizePhone, slugSchema } from "@/lib/validation/common";
 
@@ -52,6 +53,7 @@ export async function createBookingAction(slug: string, _prev: PublicBookingForm
       fieldErrors: result.error.fieldErrors,
     };
   }
+  kickOutbox();
   if (result.data.cancelToken) {
     redirect(`/book/manage?t=${result.data.cancelToken}&nova=1`);
   }
@@ -65,6 +67,7 @@ export async function cancelBookingAction(token: string, _prev: FormState, _form
   if (!limit.allowed) return { error: RATE_LIMITED_MESSAGE };
   const result = await cancelPublicBooking({ supabase }, token);
   if (!result.ok) return { error: result.error.message };
+  kickOutbox();
   refresh();
   return { ok: true, message: "Termin je odpovedan." };
 }

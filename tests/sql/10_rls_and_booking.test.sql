@@ -207,14 +207,14 @@ select tests.ok((public.public_create_booking('salon-marko', (select v::uuid fro
 -- ---------------------------------------------------------------- outbox worker
 update public.notification_outbox set scheduled_at = now() - interval '1 second'
  where template_key = 'booking_confirmed';
-insert into tests.ctx select 'claimed', count(*)::text from public.claim_notifications(100);
+insert into tests.ctx select 'claimed', count(*)::text from public.claim_notifications(100, '{sms,email}');
 select tests.ok((select v::int from tests.ctx where k = 'claimed') >= 3, 'worker claims due notifications');
-select tests.ok((select count(*) from public.claim_notifications(100)) = 0, 'claimed rows are not claimed twice');
-select public.mark_notification_failed(id, 'SMS ponudnik ne deluje')
+select tests.ok((select count(*) from public.claim_notifications(100, '{sms,email}')) = 0, 'claimed rows are not claimed twice');
+select public.mark_notification_failed(id, claim_token, 'SMS ponudnik ne deluje', true)
   from public.notification_outbox where status = 'processing' and channel = 'sms';
 select tests.ok((select count(*) from public.appointments where status = 'confirmed') >= 3,
   'failed SMS provider does not affect stored bookings');
-select public.mark_notification_sent(id, 'msg-1') from public.notification_outbox where status = 'processing';
+select public.mark_notification_sent(id, claim_token, 'msg-1') from public.notification_outbox where status = 'processing';
 select tests.ok(not exists (select 1 from public.notification_outbox where status = 'sent' and payload ? 'cancelToken'),
   'cancel token scrubbed from payload after sending');
 reset role;

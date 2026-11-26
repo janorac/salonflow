@@ -6,6 +6,7 @@ Migracije: `supabase/migrations/`
 3. `20261125000003_salon_management.sql` – urnik, izjeme, blokade, vrstni red storitev, povzetek stranke
 4. `20261125000004_calendar.sql` – podatki koledarja, urejanje/premik termina, Realtime broadcast brez osebnih podatkov
 5. `20261125000005_booking_api.sql` – `admin_get_appointment`, `admin_find_by_idempotency_key`
+8. `20261126000008_notifications.sql` – `claim_token`, `last_attempt_at`; nove `claim_notifications(limit, kanali, lock_seconds)`, `mark_notification_sent(id, claim_token, provider_id)`, `mark_notification_failed(id, claim_token, napaka, retryable, retry_after)`; preklic zastarelih sporočil; `notification_outbox_stats()`; `payload` ni berljiv za `authenticated`
 7. `20261126000007_public_booking.sql` – žeton za odpoved le v javnem toku, `public_find_booking_by_key`, `public_booking_by_token`, `rate_limit_buckets` + `rate_limit_hit`, rezerviran slug `manage`
 6. `20261125000006_audit_fixes.sql` – popravki revizije: nespremenljiv `salon_id`/`id`, nova stranka + rezervacija v eni transakciji, replay ob `unique_violation`, vrstni red zaklepanja, končni avtomat statusov, idempotentna odpoved, audit brisanja strank
 
@@ -34,7 +35,7 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `blocked_times` | Odmori, odsotnosti | GiST indeks na intervalu |
 | `appointments` | Rezervacije | glej spodaj |
 | `visits` | Dejanski obisk | `actual_duration_minutes` generiran stolpec |
-| `notification_outbox` | Čakalna vrsta obvestil | `pending → processing → sent / failed (retry) / cancelled` |
+| `notification_outbox` | Čakalna vrsta obvestil | `pending → processing → sent / failed (ponovitev, dokler `attempts < max_attempts`) / cancelled`; `claim_token` = trenutni prevzem; `payload` (z morebitnim žetonom) le `service_role` |
 | `audit_logs` | Občutljive spremembe | ustvarjanje salona, ročna sprememba cene |
 | `products`, `inventory_movements` | Priprava za trgovino | brez UI v MVP |
 
@@ -98,3 +99,12 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `SF422` | 422 | Neveljavna zahteva (npr. premalo vnaprej, nedovoljen prehod statusa, prenos v drug salon) |
 | `23503` / `23514` / `22P02` | 422 | Neveljavna povezava / vrednost |
 | `40P01` / `40001` | 409 (`retry`) | Sočasna sprememba, ponovite |
+
+## Worker obvestil (migracija 8, samo `service_role`)
+
+| Funkcija | Opis |
+|---|---|
+| `claim_notifications(p_limit 1–100, p_channels, p_lock_seconds ≥ 30)` | 1) zaklenjene vrstice brez preostalih poskusov → končni `failed`; 2) zastarela sporočila → `cancelled`; 3) atomaren prevzem (`SKIP LOCKED`), `attempts + 1`, nov `claim_token` |
+| `mark_notification_sent(id, claim_token, provider_message_id) → boolean` | samo imetnik prevzema; odstrani žeton za odpoved |
+| `mark_notification_failed(id, claim_token, error, retryable, retry_after_seconds) → 'retry'/'failed'/'lost'` | ponovitev čez 1, 2, 4 … min (največ 1 h) ali končno stanje |
+| `notification_outbox_stats()` | števila (brez osebnih podatkov) |

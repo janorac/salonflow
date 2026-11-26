@@ -1,5 +1,6 @@
 import { adminRoute, readJson, respond } from "@/lib/api/handler";
 import { getAppointment, updateAppointment } from "@/lib/booking/service";
+import { kickOutbox } from "@/lib/notifications/run";
 
 /** GET /api/admin/appointments/:id */
 export const GET = adminRoute<{ id: string }>(async (_req, ctx, { id }) => respond(await getAppointment(ctx, id)));
@@ -12,5 +13,7 @@ export const GET = adminRoute<{ id: string }>(async (_req, ctx, { id }) => respo
 export const PATCH = adminRoute<{ id: string }>(async (req, ctx, { id }) => {
   const parsed = await readJson(req);
   if ("response" in parsed) return parsed.response;
-  return respond(await updateAppointment(ctx, id, parsed.body));
+  const result = await updateAppointment(ctx, id, parsed.body);
+  if (result.ok) kickOutbox();
+  return respond(result);
 });

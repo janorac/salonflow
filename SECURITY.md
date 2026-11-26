@@ -1,6 +1,6 @@
 # SalonFlow – varnost
 
-Stanje: po Fazi 6 (2026-11-26). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
+Stanje: po Fazi 7 (2026-11-26). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
 
 > Lokalni testi (unit, SQL na PostgreSQL 16 s posnemanimi Supabase vlogami, HTTP/UI testi proti posnemanemu Supabase) **ne dokazujejo produkcijske varnosti**. Pred produkcijo je obvezen pregled na pravem Supabase projektu (glej kontrolni seznam).
 
@@ -22,7 +22,11 @@ Stanje: po Fazi 6 (2026-11-26). Dokument opisuje **dejansko implementirano** sta
 | Javno naročanje | Strežnik vsili `pub:` ključ, privzeto trajanje, ceno; odgovori brez notranjih ID-jev, varnostnega časa in osebnih podatkov; enotno sporočilo za neveljaven/porabljen žeton (ni enumeracije) | SQL 60, `public_test.py` |
 | Žeton za odpoved | 256-bitni naključni žeton, v bazi le SHA-256; strani `no-referrer` + `noindex`; replay ga ne vrne ponovno | SQL 60 |
 | Zloraba javnega obrazca | Rate limit (IP 10/h, telefon 5/h, branje 300/5 min, odpoved 30/h – nastavljivo z env), honeypot, obvezna potrditev obvestila | `public_test.py`, concurrency.sh |
-| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; uporablja ga samo javni strežniški del (`lib/api/public.ts`, `app/book/*`); `test:ui` preveri, da ga ni v brskalniškem paketu | pregled kode |
+| Zloraba cron endpointa | `GET /api/cron/notifications` zahteva `Authorization: Bearer $CRON_SECRET` (primerjava v konstantnem času); brez skrivnosti (ali < 16 znakov) vrne 503; odgovor brez osebnih podatkov | unit `cron-route`, HTTP |
+| Branje žetonov za odpoved iz outboxa | `payload` ni berljiv za `authenticated` (pravice po stolpcih); žeton se odstrani ob vsakem končnem stanju sporočila | SQL 70 |
+| Dvojna obdelava obvestil | `claim_notifications` s `SKIP LOCKED` + `claim_token`; izid zapiše le imetnik prevzema | SQL 70, concurrency.sh (4 workerji) |
+| Osebni podatki v logih | worker logira le id, kanal, predlogo, maskiranega prejemnika; `redact()` odstrani žetone, telefonske številke, e-naslove, ključe; napake ponudnikov se shranijo očiščene | unit, `test:ui` (pregled strežniškega loga) |
+| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; uporabljata ga samo javni strežniški del (`lib/api/public.ts`, `app/book/*`) in worker obvestil. `INFOBIP_API_KEY`, `RESEND_API_KEY`, `CRON_SECRET` le v strežniških modulih (`server-only`). `test:ui` preveri, da nobene od teh skrivnosti ni v brskalniškem paketu | pregled kode |
 | CSRF – Admin API | Pisalne zahteve s piškotkom zahtevajo `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF | API |
 | CSRF – Server Actions | Vgrajena zaščita Next.js (primerjava `Origin` in `Host`) | – (zanašamo se na ogrodje) |
 | Napačen/tuj salon v `X-Salon-Id` | Uporabi se samo salon, katerega član je uporabnik; sicer `403 no_salon` | API |
@@ -69,7 +73,8 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 2. **Pravi Supabase ni preizkušen**: Auth (piškotki, `getClaims`), PostgREST (vgnezdene poizvedbe), Realtime politika na `realtime.messages` in prejemanje `realtime.send` na zasebnem kanalu so testirani le z emulacijo/posnemanjem.
 3. Blokado je mogoče ustvariti čez obstoječo rezervacijo (namerno – z opozorilom); neposreden INSERT/UPDATE v `blocked_times` mimo `admin_add_blocked_time` ne zaklene vrstice frizerja (invariante to ne krši, ker so prekrivanja blokad z rezervacijami dovoljena).
 4. Upravljanje članov in vlog ter audit sprememb vlog ne obstaja.
-5. Monitoring, backup (PITR) in pogodba o obdelavi s ponudniki SMS/e-pošte niso urejeni.
+5. Monitoring, backup (PITR) in pogodba o obdelavi (DPA) z Infobip in Resend niso urejeni. Resend: preverite lokacijo obdelave podatkov (EU) pred produkcijo.
+6. Obvestila so »vsaj enkrat«: pri SMS je v redkih primerih mogoča podvojitev (glej `NOTIFICATIONS.md`). Poročila o dostavi (webhook) niso implementirana.
 
 ## Pred produkcijo (kontrolni seznam)
 
@@ -80,3 +85,4 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 - [ ] Backup (PITR) vklopljen
 - [ ] Monitoring napak in outbox (število `failed`)
 - [ ] Pogodba o obdelavi podatkov s SMS/e-poštnim ponudnikom
+- [ ] `CRON_SECRET`, `INFOBIP_*`, `RESEND_API_KEY`, `EMAIL_FROM`, `NEXT_PUBLIC_SITE_URL` nastavljeni; preizkusni SMS in e-pošta prispeta; cron teče (paket Pro ali zunanji razporejevalnik)

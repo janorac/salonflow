@@ -100,3 +100,13 @@ Napake: 404 `not_found` (neznan/neaktiven salon, storitev ni na voljo, neveljave
 Omejitve (privzeto, nastavljivo z `RATE_LIMIT_PUBLIC_*`): branje 300 / 5 min na IP, rezervacija 10 / h na IP in 5 / h na telefonsko številko v salonu, odpoved 30 / h na IP.
 
 Spletna stran `/book/[slug]` uporablja isto logiko prek Server Actions (`app/book/actions.ts`); po uspešni rezervaciji preusmeri na `/book/manage?t=<žeton>&nova=1`, kjer stranka vidi termin in ga lahko odpove.
+
+---
+
+# Notranji endpoint – obvestila (Faza 7)
+
+| Metoda | Pot | Avtentikacija | Opis |
+|---|---|---|---|
+| GET | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` (Vercel Cron to doda sam) | Obdela čakajoča obvestila (največ ~40 s). Odgovor: `{ data: { claimed, sent, alreadyAccepted, retry, failed, lost, channels, stoppedBy } }` brez osebnih podatkov. 401 brez/napačna skrivnost, 503 če `CRON_SECRET` ni nastavljen, 405 za druge metode. |
+
+Po uspešni rezervaciji, spremembi ali odpovedi (javni in admin API ter Server Actions) se worker zažene tudi takoj po odgovoru (`after()`); izid nima vpliva na odgovor API-ja. Podrobnosti: `NOTIFICATIONS.md`.

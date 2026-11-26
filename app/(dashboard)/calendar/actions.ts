@@ -3,6 +3,7 @@
  * Calendar Server Actions – thin adapters: FormData -> lib/booking -> form state.
  * All booking rules live in lib/booking (shared with /api/admin/*).
  */
+import { kickOutbox } from "@/lib/notifications/run";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -75,6 +76,7 @@ export async function createAppointment(_prev: BookingFormState, formData: FormD
     notify: true,
   });
   if (!result.ok) return toFormState(result.error, values, { startAt: "time" });
+  kickOutbox();
   redirect(calendarHref({
     view: viewOf(values.view),
     date: localDateOf(Date.parse(result.data.startAt), ctx.timezone),
@@ -96,6 +98,7 @@ export async function updateAppointment(_prev: BookingFormState, formData: FormD
     allowOutsideWorkingHours: formData.get("allowOutside") === "on",
   });
   if (!result.ok) return toFormState(result.error, values, { startAt: "time" });
+  kickOutbox();
   redirect(calendarHref({
     view: viewOf(values.view),
     date: localDateOf(Date.parse(result.data.startAt), ctx.timezone),
@@ -107,6 +110,7 @@ export async function cancelAppointment(_prev: FormState, formData: FormData): P
   const ctx = await getAdminContext();
   const result = await booking.cancelAppointment(ctx, String(formData.get("id") ?? ""), { notify: formData.get("notify") === "on" });
   if (!result.ok) return { error: result.error.message };
+  kickOutbox();
   refresh();
   return { ok: true, message: "Termin je odpovedan. Čas je spet prost." };
 }

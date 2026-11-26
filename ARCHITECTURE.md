@@ -31,7 +31,7 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 | Idempotentnost | `appointments.idempotency_key` UNIQUE po salonu; preverjanje pod zaklepom; `unique_violation` → replay | Ponovljen ali sočasen POST vrne obstoječo rezervacijo |
 | Javni dostop | anon nima nobenih pravic na tabelah; javni endpointi kličejo RPC-je, ki so izvršljivi **samo** za `service_role`, prek strežnika | Javni klient ne more obiti validacije, rate limitinga in preverjanja razpoložljivosti |
 | Časovni pas | Shranjujemo `timestamptz` (UTC); urnik je lokalni `TIME` v `salons.timezone`; pretvorba z `@date-fns/tz` | Pravilno ob prehodu na poletni/zimski čas |
-| Obvestila | Transakcijski outbox → worker (Route Handler + cron) → SMS/e-pošta prek adapterjev | Rezervacija se nikoli ne izgubi, če ponudnik ne deluje |
+| Obvestila | Transakcijski outbox → worker (`after()` takoj po rezervaciji + Vercel Cron vsako minuto) → Infobip (SMS) / Resend (e-pošta) prek zamenljivih adapterjev; prevzem s `SKIP LOCKED` in žetonom prevzema; vsaj enkrat + zaščita pred podvojitvijo | Rezervacija se nikoli ne izgubi, če ponudnik ne deluje (podrobno: `NOTIFICATIONS.md`) |
 | Odpoved stranke | Naključni žeton v SMS povezavi, v bazi le SHA-256 hash | Brez računa, brez razkritja ID-jev |
 | Avtentikacija | Supabase Auth (e-pošta + geslo), `@supabase/ssr`, `proxy.ts` osvežuje sejo, strežnik preverja z `getClaims()` | Next.js 16 konvencija (middleware → proxy) |
 
@@ -44,7 +44,7 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 - `lib/booking` – **edina** implementacija življenjskega cikla rezervacije (`service.ts`): validacija (`lib/validation/booking.ts`), ponovitev po idempotenčnem ključu (pred predpreverjanjem in ponovno, če predpreverjanje ne uspe), predpreverjanje z `lib/availability`, **en** klic transakcijske funkcije (pri novi stranki `admin_create_appointment_new_customer`), preslikava napak v `ServiceResult` z HTTP statusom (`result.ts`, `errors.ts`).
 - `lib/admin` – storitvena plast za stranke, storitve, urnik/blokade in Pregled; `AdminContext` = Supabase odjemalec uporabnika + salon + vloga.
 - `lib/api/handler.ts` – ovoj za `/api/admin/*`: piškotek ali Bearer, CSRF, članstvo (`X-Salon-Id`), vloge, JSON odgovori. Server Actions in API kličejo isto storitveno plast.
-- `lib/notifications` – predloge (slovenščina), adapterji ponudnikov, worker.
+- `lib/notifications` – `templates.ts` (slovenske predloge, čas v pasu salona), `providers/` (Infobip, Resend, skupna obravnava HTTP napak in časovnih omejitev), `worker.ts` (čista logika obdelave; `OutboxStore` vmesnik za teste), `run.ts` (`runOutbox`, `kickOutbox` prek `after()`), `redact.ts` (logi brez osebnih podatkov). Endpoint `app/api/cron/notifications`.
 - `lib/supabase` – `server.ts` (seja uporabnika), `client.ts` (brskalnik), `admin.ts` (`server-only`, secret key).
 - `supabase/migrations` – shema, RLS, funkcije. `tests/sql` – RLS in transakcijski testi na pravem PostgreSQL.
 

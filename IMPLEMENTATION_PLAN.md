@@ -1,6 +1,6 @@
 # SalonFlow – načrt implementacije
 
-Stanje: **2026-11-26** (po Fazi 6)
+Stanje: **2026-11-26** (po Fazi 7)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -11,7 +11,7 @@ Stanje: **2026-11-26** (po Fazi 6)
 | 4 | ✅ Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | ✅ |
 | 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. Izjema: `GET /api/admin/analytics` → Faza 8 | ✅ |
 | 6 | ✅ Javna stran `/book/[slug]` (3 koraki, mobilno), potrditvena/odpovedna stran `/book/manage?t=…`, `/api/public/*`, rate limiting v bazi, varna odpoved z žetonom, obvestilo o obdelavi podatkov. Uporablja **isti** `lib/availability` (način `public`) in iste SQL funkcije kot admin. Preverjeno lokalno; na pravem Supabase še ne | ✅ lokalno |
-| 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
+| 7 | ✅ Outbox worker (Vercel Cron + takojšnje pošiljanje prek `after()`), žetoni prevzema, ponovitve z eksponentnim čakanjem, zastarela sporočila se ne pošljejo, SMS adapter (Infobip), e-poštni adapter (Resend), slovenske predloge (SMS + HTML/tekst). Glej `NOTIFICATIONS.md`. Preverjeno lokalno s posnemanimi ponudniki; pravi Infobip/Resend in pravi Supabase še nista preizkušena | ✅ lokalno |
 | 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
 
 ## Testna pokritost obveznih scenarijev (§15)
@@ -25,10 +25,10 @@ Stanje: **2026-11-26** (po Fazi 6)
 | 5 | Sprememba privzetega trajanja ne spremeni zgodovine | SQL | ✅ |
 | 6 | Odpoved sprosti termin | SQL | ✅ |
 | 7 | Salon A → podatki salona B | SQL (RLS, FK, funkcije) | ✅ |
-| 8 | SMS ponudnik ne deluje | SQL (outbox retry, rezervacija ostane) | ✅ baza / Faza 7 worker |
+| 8 | SMS ponudnik ne deluje | SQL 10/70, unit (worker), HTTP (`notifications_test.py`: ponudnik ne deluje → rezervacija ostane, ponovitev po okrevanju) | ✅ |
 | 9 | Podvojena zahteva | SQL (`idempotency_key`) | ✅ |
 | 10 | Poletni/zimski čas | unit | ✅ |
-| 11 | Brez e-pošte ni e-poštnega obvestila | SQL | ✅ |
+| 11 | Brez e-pošte ni e-poštnega obvestila | SQL 10/70, HTTP | ✅ |
 | 12 | Neznanec ne pride do podatkov strank | SQL (anon brez pravic, javni podatki brez PII) | ✅ |
 
 ## Tehnična revizija pred Fazo 6
@@ -63,13 +63,25 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 6. Slug `manage` je rezerviran (app + CHECK v bazi), ker ga uporablja `/book/manage`.
 7. Javne strani: `referrer: no-referrer` (žeton v URL-ju ne uhaja), `noindex`, honeypot polje proti botom.
 
+## Faza 7 – odločitve
+
+1. **Pregled pred začetkom:** outbox, razvrščanje (`_enqueue_notifications`), preklic opomnikov in osnovni prevzem so obstajali od Faze 2; workerja, adapterjev in predlog ni bilo. `.env.example` je navajal, da se sporočila brez ponudnika »zapišejo v log« – to ni bilo implementirano in je odstranjeno.
+2. **Žeton prevzema** (`claim_token`): stari `mark_*(id, …)` je lahko zapisal izid tudi worker, ki mu je zaklep že potekel. Nove funkcije zahtevajo žeton; stare podpise sem odstranil (test v `10_rls_and_booking` je prilagojen novemu podpisu, preverjanja ostajajo).
+3. **Zastarela sporočila** se pri prevzemu prekličejo (odpovedan/premaknjen termin, opomnik < 30 min pred terminom, potrditev po začetku termina).
+4. **Trajna napaka** (`p_retryable = false`) takoj konča poskuse; omejitev poskusov ni nikoli presežena (prej je zaklep, ki je potekel, lahko povečal `attempts` čez maksimum).
+5. **Žeton za odpoved** se odstrani iz payloada ob vsakem končnem stanju (poslano, trajno neuspešno, preklicano); osebje stolpca `payload` ne more brati.
+6. **Takojšnje pošiljanje:** po uspešni rezervaciji/spremembi/odpovedi `after()` zažene worker (8 s); cron je varnostna mreža in skrbi za opomnike in ponovitve.
+7. **SMS brez šumnikov** (GSM-7) – polovica dolžine/cene; nastavljivo s `SMS_UNICODE`.
+8. **Opomnik je samo SMS** (kot doslej); e-poštni opomnik ni dodan.
+9. Natanko enkrat ni mogoče zagotoviti; e-pošta je zaščitena z idempotenčnim ključem, SMS z iskanjem po lastnem messageId pred ponovitvijo (podrobnosti v `NOTIFICATIONS.md`).
+
 ## Testiranje
 
 | Ukaz | Kaj preveri |
 |---|---|
 | `npm run check` | TypeScript, ESLint, unit testi (vitest) |
 | `npm run test:db` | migracije + RLS/poslovne funkcije na pravem PostgreSQL + test sočasnosti |
-| `npm run test:ui` | Admin API prek HTTP (auth, CSRF, vloge, statusne kode) + vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo. `tests/ui/public_test.py`: javni API (brez PII, 201/200 replay/409/422/429, odpoved) in celoten tok naročanja na telefonu; preveri tudi, da skrivni ključ ni v brskalniškem paketu |
+| `npm run test:ui` | Admin API prek HTTP (auth, CSRF, vloge, statusne kode) + vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo. `tests/ui/public_test.py`: javni API (brez PII, 201/200 replay/409/422/429, odpoved) in celoten tok naročanja na telefonu; preveri tudi, da skrivni ključ ni v brskalniškem paketu. `tests/ui/notifications_test.py`: cron zaščita, takojšnje pošiljanje, ponudnik ne deluje, sprejeto-a-izgubljeno, zavrnitev, odpoved; v brskalniškem paketu in strežniškem logu ni skrivnosti ali žetonov |
 
 ## Predpostavke (dokumentirane odločitve)
 
@@ -105,5 +117,5 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 ## Tehnične opombe / tveganja
 
 - Next.js 16 ima vklopljen **Cache Components** in *Partial Prerendering*: vsi dostopi do sej so v `<Suspense>`; `middleware.ts` se zdaj imenuje `proxy.ts`.
-- SMS ponudnik za Slovenijo še ni izbran – adapter bo zamenljiv (predlogi v Fazi 7).
+- SMS: Infobip, e-pošta: Resend (zamenljiva adapterja; utemeljitev in primerjava v `NOTIFICATIONS.md`). Vsakominutni Vercel Cron zahteva paket Pro.
 - Realtime na javni strani ni (anon nima dostopa do tabel); javna stran osveži termine vsakih 60 s, ob vrnitvi na zavihek in ob konfliktu 409.

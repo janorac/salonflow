@@ -2,6 +2,7 @@ import { readJson, respond } from "@/lib/api/handler";
 import { publicRoute, tooManyRequests } from "@/lib/api/public";
 import { checkRateLimits } from "@/lib/api/rate-limit";
 import { createPublicBooking } from "@/lib/booking/public";
+import { kickOutbox } from "@/lib/notifications/run";
 import { normalizePhone } from "@/lib/validation/common";
 
 /**
@@ -21,8 +22,10 @@ export const POST = publicRoute<{ slug: string }>("public_booking", async (req, 
     const limit = await checkRateLimits(ctx.supabase, [{ scope: "public_booking_phone", identifier: `${slug}:${phone}` }]);
     if (!limit.allowed) return tooManyRequests(limit.retryAfterSeconds);
   }
-  return respond(await createPublicBooking(ctx, slug, {
+  const result = await createPublicBooking(ctx, slug, {
     ...body,
     idempotencyKey: body.idempotencyKey ?? req.headers.get("idempotency-key") ?? undefined,
-  }));
+  });
+  if (result.ok) kickOutbox();
+  return respond(result);
 });

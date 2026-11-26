@@ -247,6 +247,7 @@ Object.assign(dynamicRpc, {
     publicKeys.set(b.p_idempotency_key, id);
     const token = randomBytes(32).toString("hex");
     tokens.set(token, id);
+    enqueue(a, "booking_confirmed", c.phone ? normalize(c.phone) : null, b.p_email || null, token);
     return { data: { id, startAt: a.startAt, serviceEndAt: a.serviceEndAt, durationMinutes: a.durationMinutes, priceCents: a.priceCents,
       idempotentReplay: false, cancelToken: token, serviceName: svc.name, salonName: "Frizerstvo Marko" } };
   },
@@ -263,6 +264,8 @@ Object.assign(dynamicRpc, {
       return { status: 400, data: { code: "SF404", message: "Povezava za odpoved ni veljavna." } };
     }
     a.status = "cancelled";
+    const cust = customers.find((x) => x.id === a.customer?.id);
+    enqueue(a, "booking_cancelled", cust?.phone ? normalize(cust.phone) : null, cust?.email || null, null);
     return { data: { startAt: a.startAt } };
   },
   rate_limit_hit: (b) => {
@@ -289,6 +292,74 @@ export const accessToken = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
   exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000), session_id: "s1",
 })}.c2ln`;
 
+// ---------------------------------------------------------------- Faza 7: outbox + fake providers
+const outbox = [];
+const providerCalls = [];
+let providerMode = "ok"; // ok | down | reject
+function enqueue(a, template, phone, email, token) {
+  const payload = { customerFirstName: a.customer?.first_name ?? "Stranka", salonName: "Frizerstvo Marko", salonPhone: "01 234 56 78",
+    salonSlug: PUBLIC_SLUG, serviceName: a.service?.name ?? "Storitev", startAt: a.startAt, durationMinutes: a.durationMinutes,
+    timezone: TZ, ...(token ? { cancelToken: token } : {}) };
+  const base = { appointment_id: a.id, salon_id: SALON, template_key: template, attempts: 0, max_attempts: 5, status: "pending",
+    scheduledAt: Date.now(), claim_token: null };
+  if (phone) outbox.push({ ...base, id: `f0000000-0000-4000-8000-${String(outbox.length).padStart(12, "0")}`, channel: "sms", recipient: phone, payload: { ...payload } });
+  if (email) outbox.push({ ...base, id: `f0000000-0000-4000-8000-${String(outbox.length).padStart(12, "0")}`, channel: "email", recipient: email, payload: { ...payload } });
+}
+Object.assign(dynamicRpc, {
+  claim_notifications: (b) => {
+    const nowMs = Date.now();
+    const due = outbox.filter((r) => b.p_channels.includes(r.channel) && r.attempts < r.max_attempts && r.scheduledAt <= nowMs
+      && (r.status === "pending" || r.status === "failed")).slice(0, b.p_limit);
+    for (const r of due) { r.status = "processing"; r.attempts++; r.claim_token = randomBytes(16).toString("hex"); }
+    return { data: due.map(({ scheduledAt, ...r }) => r) };
+  },
+  mark_notification_sent: (b) => {
+    const r = outbox.find((x) => x.id === b.p_id && x.status === "processing" && x.claim_token === b.p_claim_token);
+    if (!r) return { data: false };
+    Object.assign(r, { status: "sent", provider_message_id: b.p_provider_message_id, claim_token: null });
+    delete r.payload.cancelToken;
+    return { data: true };
+  },
+  mark_notification_failed: (b) => {
+    const r = outbox.find((x) => x.id === b.p_id && x.status === "processing" && x.claim_token === b.p_claim_token);
+    if (!r) return { data: "lost" };
+    const final = !b.p_retryable || r.attempts >= r.max_attempts;
+    Object.assign(r, { status: "failed", error_message: b.p_error, claim_token: null,
+      scheduledAt: final ? r.scheduledAt : Date.now() + Math.max((b.p_retry_after_seconds ?? 0) * 1000, 60_000 * 2 ** (r.attempts - 1)) });
+    if (final) { r.max_attempts = r.attempts; delete r.payload.cancelToken; }
+    return { data: final ? "failed" : "retry" };
+  },
+});
+function fakeProvider(url, method, body, headers, send) {
+  const call = { path: url.pathname, method, body: body ? JSON.parse(body) : null,
+    auth: headers.authorization ?? null, idempotencyKey: headers["idempotency-key"] ?? null, accepted: false, duplicate: false };
+  providerCalls.push(call);
+  if (providerMode === "down") return send(503, { error: "unavailable" }, { "retry-after": "1" });
+  if (url.pathname === "/infobip/sms/3/logs") {
+    const id = url.searchParams.get("messageId");
+    const hit = providerCalls.some((c) => c.accepted && c.path === "/infobip/sms/3/messages" && c.body?.messages?.[0]?.destinations?.[0]?.messageId === id);
+    return send(200, { results: hit ? [{ messageId: id, status: { groupName: "DELIVERED" } }] : [] });
+  }
+  if (url.pathname === "/infobip/sms/3/messages") {
+    if (headers.authorization !== "App mock-infobip-secret") return send(401, {});
+    const m = JSON.parse(body).messages[0];
+    const id = m.destinations[0].messageId;
+    if (providerMode === "reject") return send(200, { messages: [{ messageId: id, status: { groupName: "REJECTED", name: "REJECTED_DESTINATION" } }] });
+    call.accepted = true;
+    if (providerMode === "lost") return send(502, { error: "gateway" }); // accepted, but the answer never arrives
+    return send(200, { bulkId: "bulk", messages: [{ messageId: id, status: { groupName: "PENDING", name: "PENDING_ACCEPTED" } }] });
+  }
+  if (url.pathname === "/resend/emails") {
+    if (headers.authorization !== "Bearer mock-resend-secret") return send(401, {});
+    const key = headers["idempotency-key"];
+    call.duplicate = providerCalls.some((c) => c !== call && c.accepted && c.idempotencyKey === key);
+    call.accepted = !call.duplicate;
+    if (providerMode === "lost" && !call.duplicate) return send(502, { error: "gateway" });
+    return send(200, { id: `em_${key}` });
+  }
+  return send(404, {});
+}
+
 const writes = [];
 const server = http.createServer((req, res) => {
   let body = "";
@@ -299,6 +370,16 @@ const server = http.createServer((req, res) => {
       res.writeHead(status, { "content-type": "application/json", ...headers });
       res.end(data === undefined ? "" : JSON.stringify(data));
     };
+    if (url.pathname.startsWith("/infobip/") || url.pathname.startsWith("/resend/")) return fakeProvider(url, req.method, body, req.headers, send);
+    if (url.pathname === "/__providers") {
+      if (url.searchParams.get("mode")) providerMode = url.searchParams.get("mode");
+      if (url.searchParams.get("reset")) providerCalls.length = 0;
+      return send(200, { mode: providerMode, calls: providerCalls });
+    }
+    if (url.pathname === "/__outbox") {
+      if (url.searchParams.get("due")) outbox.forEach((r) => { r.scheduledAt = 0; });
+      return send(200, outbox.map(({ payload, ...r }) => ({ ...r, hasToken: Boolean(payload.cancelToken) })));
+    }
     if (url.pathname === "/__writes") return send(200, writes);
     if (url.pathname === "/__customers") return send(200, customers.map((c) => c.first_name));
     if (url.pathname === "/__appointments") return send(200, calAppointments.map((a) => ({ id: a.id, status: a.status, source: a.source, startAt: a.startAt })));
