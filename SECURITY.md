@@ -1,6 +1,6 @@
 # SalonFlow – varnost
 
-Stanje: po tehnični reviziji pred Fazo 6 (2026-11-25). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
+Stanje: po Fazi 6 (2026-11-26). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
 
 > Lokalni testi (unit, SQL na PostgreSQL 16 s posnemanimi Supabase vlogami, HTTP/UI testi proti posnemanemu Supabase) **ne dokazujejo produkcijske varnosti**. Pred produkcijo je obvezen pregled na pravem Supabase projektu (glej kontrolni seznam).
 
@@ -22,7 +22,7 @@ Stanje: po tehnični reviziji pred Fazo 6 (2026-11-25). Dokument opisuje **dejan
 | Javno naročanje | Strežnik vsili `pub:` ključ, privzeto trajanje, ceno; odgovori brez notranjih ID-jev, varnostnega časa in osebnih podatkov; enotno sporočilo za neveljaven/porabljen žeton (ni enumeracije) | SQL 60, `public_test.py` |
 | Žeton za odpoved | 256-bitni naključni žeton, v bazi le SHA-256; strani `no-referrer` + `noindex`; replay ga ne vrne ponovno | SQL 60 |
 | Zloraba javnega obrazca | Rate limit (IP 10/h, telefon 5/h, branje 300/5 min, odpoved 30/h – nastavljivo z env), honeypot, obvezna potrditev obvestila | `public_test.py`, concurrency.sh |
-| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; trenutno še nikjer uporabljen | pregled kode |
+| Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; uporablja ga samo javni strežniški del (`lib/api/public.ts`, `app/book/*`); `test:ui` preveri, da ga ni v brskalniškem paketu | pregled kode |
 | CSRF – Admin API | Pisalne zahteve s piškotkom zahtevajo `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF | API |
 | CSRF – Server Actions | Vgrajena zaščita Next.js (primerjava `Origin` in `Host`) | – (zanašamo se na ogrodje) |
 | Napačen/tuj salon v `X-Salon-Id` | Uporabi se samo salon, katerega član je uporabnik; sicer `403 no_salon` | API |
@@ -60,7 +60,7 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 ## GDPR
 
 - Zbiramo le: ime, priimek, telefon, (neobvezno) e-pošto, opombe frizerja.
-- Privolitev za trženje je ločeno polje (`marketing_consent`, `marketing_consent_at`); javni obrazec in obvestilo o obdelavi pridejo v Fazi 6 (besedilo je že nastavljivo v Nastavitvah).
+- Privolitev za trženje je ločeno polje (`marketing_consent`, `marketing_consent_at`); javni obrazec zahteva potrditev obvestila o obdelavi (besedilo nastavljivo v Nastavitvah, sicer privzeto) in ponuja ločeno, neobvezno privolitev za trženje.
 - **Odprto:** izvoz podatkov stranke, anonimizacija strank z zgodovino, roki hrambe (predlog: 24 mesecev po zadnjem obisku; outbox 90 dni) – Faza 8.
 
 ## Odprta tveganja (pred produkcijo)

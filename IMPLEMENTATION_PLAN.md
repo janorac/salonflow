@@ -77,7 +77,7 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 2. **Registracija frizerja** je odprta (SaaS onboarding); po potrditvi e-pošte uporabnik ustvari salon.
 3. **Admin lahko rezervira tudi izven delovnega časa** (npr. dogovor po telefonu); prekrivanje z drugimi termini in blokadami je vedno prepovedano.
 4. **Javno naročanje** nikoli ne uporabi posebnih nastavitev stranke in ne spreminja obstoječega profila (identiteta ni preverjena).
-5. **Žeton za odpoved** se v čistopisu nahaja le v payloadu potrditvenega obvestila in se po pošiljanju izbriše.
+5. **Žeton za odpoved** se v čistopisu vrne le javnemu toku (potrditvena stran) in je v payloadu potrditvenega obvestila (po pošiljanju se izbriše); v bazi je le SHA-256.
 6. **Exclusion constraint** velja za `confirmed` in `in_progress`; `no_show`/`completed` termina ne blokirata.
 7. **Opomnik** se ne načrtuje, če bi bil manj kot 30 min v prihodnosti.
 8. Supabase ključi: nova shema `sb_publishable_…` / `sb_secret_…`.
@@ -106,4 +106,4 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 
 - Next.js 16 ima vklopljen **Cache Components** in *Partial Prerendering*: vsi dostopi do sej so v `<Suspense>`; `middleware.ts` se zdaj imenuje `proxy.ts`.
 - SMS ponudnik za Slovenijo še ni izbran – adapter bo zamenljiv (predlogi v Fazi 7).
-- Realtime na javni strani ni neposredno (anon nima dostopa do tabel); javna stran osveži termine ob izbiri in ob konfliktu 409.
+- Realtime na javni strani ni (anon nima dostopa do tabel); javna stran osveži termine vsakih 60 s, ob vrnitvi na zavihek in ob konfliktu 409.
