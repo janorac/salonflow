@@ -14,7 +14,7 @@ Next.js 16 (Vercel)  ── app/(dashboard) [Server Actions], app/api/admin [Rou
    └── supabase admin (secret key, samo strežnik) → javni RPC-ji, outbox worker
             ▼
 Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
-   └── Realtime (postgres_changes za frizerja, prek RLS)
+   └── Realtime: zasebni broadcast `salon:<id>:calendar`, sporočila samo {table, op, id}; dostop preverja RLS na realtime.messages
 ```
 
 ## Ključne odločitve
