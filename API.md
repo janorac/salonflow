@@ -1,4 +1,4 @@
-# SalonFlow – Admin API
+# SalonFlow – API (admin in javni)
 
 Osnova: `/api/admin`. Vsi odgovori so JSON z glavo `Cache-Control: no-store`.
 
@@ -80,3 +80,23 @@ Cena, trajanje (vključno s posebnimi nastavitvami stranke) in varnostni čas do
 **Idempotenca:** ponovljena zahteva z istim ključem vrne prvotno rezervacijo (`200`, `idempotentReplay: true`) in ne ustvari nove – tudi kadar prispeta dve zahtevi hkrati (zaklep v bazi + ponovno preverjanje ključa). Ključ velja za salon; telo ponovljene zahteve se ne primerja s prvotnim.
 
 **Nova stranka:** stranka in rezervacija nastaneta v eni transakciji. Če rezervacija ne uspe (409, 422 …), stranka ne nastane. Obstoječa stranka z isto (normalizirano) telefonsko številko se ponovno uporabi in se ne spreminja.
+
+---
+
+# Javni API (Faza 6)
+
+Osnova: `/api/public`. Brez prijave, brez piškotkov. Strežnik kliče RPC-je s skrivnim ključem (samo `service_role`); anonimni odjemalec nima dostopa do tabel. Odgovori ne vsebujejo osebnih podatkov drugih strank, notranjih ID-jev rezervacij, frizerja ali varnostnega časa.
+
+| Metoda | Pot | Opis | Uspeh |
+|---|---|---|---|
+| GET | `/salons/:slug` | Javni profil + storitve za spletno naročanje | 200 |
+| GET | `/salons/:slug/services` | Storitve (`id, name, description, priceCents, durationMinutes`) | 200 |
+| GET | `/salons/:slug/availability?serviceId=&from=YYYY-MM-DD&days=1..14` | Prosti začetki (`startAt`, `localTime`) po dnevih; privzeto trajanje | 200 |
+| POST | `/salons/:slug/bookings` | Rezervacija; telo: `serviceId, startAt, firstName, lastName, phone, email?, note?, marketingConsent?, privacyAccepted: true, idempotencyKey` (ali glava `Idempotency-Key`), `website` (honeypot, mora biti prazno) | 201 z `cancelToken`; 200 `idempotentReplay` (brez žetona) |
+| POST | `/bookings/cancel` | `{ token }` – odpoved stranke | 200 `{ cancelled: true }` |
+
+Napake: 404 `not_found` (neznan/neaktiven salon, storitev ni na voljo, neveljaven ali že porabljen žeton – vedno isto sporočilo), 409 `slot_taken` (termin ni več prost, izven pravil ali konflikt v bazi), 422 `validation_failed` (+ `fieldErrors`), 429 `rate_limited` (+ glava `Retry-After`).
+
+Omejitve (privzeto, nastavljivo z `RATE_LIMIT_PUBLIC_*`): branje 300 / 5 min na IP, rezervacija 10 / h na IP in 5 / h na telefonsko številko v salonu, odpoved 30 / h na IP.
+
+Spletna stran `/book/[slug]` uporablja isto logiko prek Server Actions (`app/book/actions.ts`); po uspešni rezervaciji preusmeri na `/book/manage?t=<žeton>&nova=1`, kjer stranka vidi termin in ga lahko odpove.

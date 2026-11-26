@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Minimal Supabase stand-in for UI smoke tests (no Docker available).
 // Serves canned rows for /rest/v1 and a fake user for /auth/v1, and logs
 // every write so tests can assert what the Server Actions sent.
@@ -194,6 +195,94 @@ const dynamicRpc = {
   },
 };
 
+// ---------------------------------------------------------------- public booking (Faza 6)
+const PUBLIC_SLUG = "frizerstvo-marko";
+const publicKeys = new Map();
+const tokens = new Map(); // token -> appointment id
+const rateBuckets = new Map();
+const publicServices = () => services.filter((x) => x.is_active && x.is_bookable_online);
+const overlapsActive = (start, end, excludeId) =>
+  calAppointments.some((a) => ACTIVE.includes(a.status) && a.id !== excludeId && a.startAt < end && a.blockEndAt > start)
+  || calBlocked.some((b) => b.startAt < end && b.endAt > start);
+const replayDto = (a) => ({ startAt: a.startAt, serviceEndAt: a.serviceEndAt, durationMinutes: a.durationMinutes, priceCents: a.priceCents,
+  serviceName: a.service.name, salonName: "Frizerstvo Marko", idempotentReplay: true });
+
+Object.assign(dynamicRpc, {
+  public_salon: (b) => (b.p_slug !== PUBLIC_SLUG ? { data: null } : {
+    data: { id: SALON, name: "Frizerstvo Marko", slug: PUBLIC_SLUG, address: "Slovenska 1, Ljubljana", phone: "01 234 56 78",
+      timezone: TZ, privacyNotice: null,
+      services: publicServices().map((x) => ({ id: x.id, name: x.name, description: x.description, priceCents: x.price_cents, durationMinutes: x.default_duration_minutes })) },
+  }),
+  public_availability_data: (b) => {
+    const svc = publicServices().find((x) => x.id === b.p_service_id);
+    if (b.p_slug !== PUBLIC_SLUG || !svc) return { status: 400, data: { code: "SF404", message: "Salon ali storitev ni na voljo." } };
+    return { data: { timezone: TZ, staffId: "st", durationMinutes: svc.default_duration_minutes, bufferMinutes: svc.buffer_minutes, priceCents: svc.price_cents,
+      settings: calSettings, workingHours: calHours, exceptions: [],
+      busy: [...calAppointments.filter((a) => ACTIVE.includes(a.status)).map((a) => ({ start: a.startAt, end: a.blockEndAt })),
+             ...calBlocked.map((x) => ({ start: x.startAt, end: x.endAt }))] } };
+  },
+  public_find_booking_by_key: (b) => {
+    const id = b.p_slug === PUBLIC_SLUG && b.p_key.startsWith("pub:") && publicKeys.get(b.p_key);
+    const a = id && calAppointments.find((x) => x.id === id);
+    return { data: a ? replayDto(a) : null };
+  },
+  public_create_booking: (b) => {
+    if (b.p_note === "RACE") return conflict;
+    const known = publicKeys.get(b.p_idempotency_key);
+    if (known) return { data: replayDto(calAppointments.find((x) => x.id === known)) };
+    const svc = publicServices().find((x) => x.id === b.p_service_id);
+    if (!svc) return { status: 400, data: { code: "SF404", message: "Salon ali storitev ni na voljo." } };
+    const end = plusMin(b.p_start_at, svc.default_duration_minutes + svc.buffer_minutes);
+    if (overlapsActive(b.p_start_at, end)) return conflict; // emulates the exclusion constraint
+    let c = customers.find((x) => normalize(x.phone) === b.p_phone_normalized);
+    if (!c) {
+      c = { id: `c0000000-0000-4000-8000-0000000007${String(customers.length).padStart(2, "0")}`, first_name: b.p_first_name, last_name: b.p_last_name, phone: b.p_phone, email: b.p_email };
+      customers.push(c);
+    }
+    const id = `e0000000-0000-4000-8000-000000000${seq++}`;
+    const a = { ...mkAppt(id, 0, 0, svc, c, "confirmed", "online"), startAt: b.p_start_at };
+    a.serviceEndAt = plusMin(a.startAt, a.durationMinutes);
+    a.blockEndAt = end;
+    calAppointments.push(a);
+    publicKeys.set(b.p_idempotency_key, id);
+    const token = randomBytes(32).toString("hex");
+    tokens.set(token, id);
+    return { data: { id, startAt: a.startAt, serviceEndAt: a.serviceEndAt, durationMinutes: a.durationMinutes, priceCents: a.priceCents,
+      idempotentReplay: false, cancelToken: token, serviceName: svc.name, salonName: "Frizerstvo Marko" } };
+  },
+  public_booking_by_token: (b) => {
+    const a = calAppointments.find((x) => x.id === tokens.get(b.p_token));
+    if (!a) return { data: null };
+    return { data: { salonName: "Frizerstvo Marko", salonSlug: PUBLIC_SLUG, salonPhone: "01 234 56 78", salonAddress: "Slovenska 1, Ljubljana",
+      serviceName: a.service.name, startAt: a.startAt, serviceEndAt: a.serviceEndAt, durationMinutes: a.durationMinutes, priceCents: a.priceCents,
+      timezone: TZ, status: ACTIVE.includes(a.status) ? "confirmed" : a.status, canCancel: a.status === "confirmed" && a.startAt > new Date().toISOString() } };
+  },
+  public_cancel_booking: (b) => {
+    const a = calAppointments.find((x) => x.id === tokens.get(b.p_token));
+    if (!a || a.status !== "confirmed" || a.startAt <= new Date().toISOString()) {
+      return { status: 400, data: { code: "SF404", message: "Povezava za odpoved ni veljavna." } };
+    }
+    a.status = "cancelled";
+    return { data: { startAt: a.startAt } };
+  },
+  rate_limit_hit: (b) => {
+    const nowMs = Date.now();
+    let bucket = rateBuckets.get(b.p_key);
+    if (!bucket || bucket.start <= nowMs - b.p_window_seconds * 1000) bucket = { start: nowMs, hits: 0 };
+    bucket.hits += 1;
+    rateBuckets.set(b.p_key, bucket);
+    return { data: { allowed: bucket.hits <= b.p_limit, remaining: Math.max(b.p_limit - bucket.hits, 0),
+      retryAfterSeconds: Math.max(1, Math.ceil((bucket.start + b.p_window_seconds * 1000 - nowMs) / 1000)) } };
+  },
+});
+const normalize = (phone) => {
+  if (!phone) return null;
+  let d = String(phone).replace(/[\s\-()./]/g, "");
+  if (d.startsWith("00")) d = `+${d.slice(2)}`;
+  if (!d.startsWith("+")) d = `+386${d.slice(1)}`;
+  return d;
+};
+
 const b64url = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const accessToken = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
   sub: USER, email: "marko@example.com", role: "authenticated", aud: "authenticated",
@@ -212,6 +301,7 @@ const server = http.createServer((req, res) => {
     };
     if (url.pathname === "/__writes") return send(200, writes);
     if (url.pathname === "/__customers") return send(200, customers.map((c) => c.first_name));
+    if (url.pathname === "/__appointments") return send(200, calAppointments.map((a) => ({ id: a.id, status: a.status, source: a.source, startAt: a.startAt })));
     if (url.pathname === "/__role") {
       ROLE = url.searchParams.get("role") ?? "owner";
       tables.salon_memberships[0].role = ROLE;

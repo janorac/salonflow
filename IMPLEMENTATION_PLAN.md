@@ -1,6 +1,6 @@
 # SalonFlow – načrt implementacije
 
-Stanje: **2026-11-25** (po Fazi 5 in tehnični reviziji)
+Stanje: **2026-11-26** (po Fazi 6)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -10,7 +10,7 @@ Stanje: **2026-11-25** (po Fazi 5 in tehnični reviziji)
 | 3 | Upravljanje salona: storitve (CRUD, deaktivacija, vrstni red), stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), tedenski urnik s kopiranjem med dnevi, dopust/prazniki/posebni dnevi, blokade, nastavitve salona in naročanja | ✅ |
 | 4 | ✅ Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | ✅ |
 | 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. Izjema: `GET /api/admin/analytics` → Faza 8 | ✅ |
-| 6 | ⏭ naslednja – Javna stran `/book/[slug]` (mobilno), `/api/public/*`, rate limiting, varna odpoved `/book/cancel` | |
+| 6 | ✅ Javna stran `/book/[slug]` (3 koraki, mobilno), potrditvena/odpovedna stran `/book/manage?t=…`, `/api/public/*`, rate limiting v bazi, varna odpoved z žetonom, obvestilo o obdelavi podatkov. Uporablja **isti** `lib/availability` (način `public`) in iste SQL funkcije kot admin. Preverjeno lokalno; na pravem Supabase še ne | ✅ lokalno |
 | 7 | Outbox worker (Vercel Cron), SMS in e-poštni adapter, predloge v slovenščini | |
 | 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
 
@@ -53,13 +53,23 @@ Pregledano: `lib/booking`, `lib/availability`, `lib/api`, `lib/admin`, vsi `/api
 
 Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = ''`; `anon` nima pravic na nobeni funkciji/tabeli; notranje `_*` funkcije niso izvršljive za `authenticated`; `public_*` in outbox le `service_role`; RLS na vseh tabelah; CSRF in `X-Salon-Id` pri Admin API; Realtime politika le za člane; ohranjanje posnetka pri premiku; ponovni izračun ob zamenjavi storitve.
 
+## Faza 6 – odločitve
+
+1. **En rezervacijski sistem.** Javni tok kliče `computeAvailableSlots`/`isSlotAvailable` (način `public`: brez individualnega trajanja, brez preseganja delovnega časa, min. najava, maks. obdobje, 15-min mreža) in SQL `public_create_booking`, ki uporablja isto `_create_appointment` kot admin. Končno odloči exclusion constraint.
+2. **Žeton za odpoved** se vrne samo javnemu toku (stranka ga takoj dobi na potrditveni strani); admin funkcije ga odstranijo. V bazi je le SHA-256.
+3. **Idempotenca:** javni ključi dobijo strežniško predpono `pub:`; replay vrne isti termin **brez** žetona (žeton se ne razkrije drugič).
+4. **Rate limiting** v PostgreSQL (`rate_limit_buckets`, `rate_limit_hit`) – deluje prek več Vercel instanc. Ključi so zgoščeni (IP, telefon). Ob napaki baze se *odpre* (zapis v log), da izpad omejevalnika ne ustavi naročanja.
+5. **Brez Realtime za anonimne** (zasebnost): osvežitev ob 60 s, ob vrnitvi na zavihek in ob 409.
+6. Slug `manage` je rezerviran (app + CHECK v bazi), ker ga uporablja `/book/manage`.
+7. Javne strani: `referrer: no-referrer` (žeton v URL-ju ne uhaja), `noindex`, honeypot polje proti botom.
+
 ## Testiranje
 
 | Ukaz | Kaj preveri |
 |---|---|
 | `npm run check` | TypeScript, ESLint, unit testi (vitest) |
 | `npm run test:db` | migracije + RLS/poslovne funkcije na pravem PostgreSQL + test sočasnosti |
-| `npm run test:ui` | Admin API prek HTTP (auth, CSRF, vloge, statusne kode) + vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo |
+| `npm run test:ui` | Admin API prek HTTP (auth, CSRF, vloge, statusne kode) + vse strani (namizje, tablica, telefon), koledar in obrazci v pravem brskalniku proti posnemanemu Supabase (`tests/ui/mock-supabase.mjs`) – preveri, kaj Server Actions pošljejo v bazo. `tests/ui/public_test.py`: javni API (brez PII, 201/200 replay/409/422/429, odpoved) in celoten tok naročanja na telefonu; preveri tudi, da skrivni ključ ni v brskalniškem paketu |
 
 ## Predpostavke (dokumentirane odločitve)
 

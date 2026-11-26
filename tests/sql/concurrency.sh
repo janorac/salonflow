@@ -59,3 +59,17 @@ if [ "$APPTS" = "1" ] && [ "$DISTINCT" = "1" ] && [ "$LINES" = "8" ]; then
 else
   echo "FAILED: same-key concurrency (existing customer) -> appointments=$APPTS distinct_ids=$DISTINCT answered=$LINES"; exit 1
 fi
+
+# Rate limiting under concurrency: 12 parallel hits on one key with limit 5 -> exactly 5 allowed.
+OUT=$(mktemp)
+for i in $(seq 1 12); do
+  $PSQL -c "set role service_role; select pg_sleep(0.2); select public.rate_limit_hit('concurrency:rl', 5, 60)->>'allowed';" 2>/dev/null | tail -1 >> "$OUT" &
+done
+wait
+ALLOWED=$(grep -c '^true$' "$OUT")
+rm -f "$OUT"
+if [ "$ALLOWED" = "5" ]; then
+  echo "ok - rate limit under concurrency: exactly 5 of 12 parallel requests allowed"
+else
+  echo "FAILED: rate limit under concurrency allowed $ALLOWED of 12 (expected 5)"; exit 1
+fi

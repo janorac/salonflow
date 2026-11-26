@@ -6,6 +6,7 @@ Migracije: `supabase/migrations/`
 3. `20261125000003_salon_management.sql` – urnik, izjeme, blokade, vrstni red storitev, povzetek stranke
 4. `20261125000004_calendar.sql` – podatki koledarja, urejanje/premik termina, Realtime broadcast brez osebnih podatkov
 5. `20261125000005_booking_api.sql` – `admin_get_appointment`, `admin_find_by_idempotency_key`
+7. `20261126000007_public_booking.sql` – žeton za odpoved le v javnem toku, `public_find_booking_by_key`, `public_booking_by_token`, `rate_limit_buckets` + `rate_limit_hit`, rezerviran slug `manage`
 6. `20261125000006_audit_fixes.sql` – popravki revizije: nespremenljiv `salon_id`/`id`, nova stranka + rezervacija v eni transakciji, replay ob `unique_violation`, vrstni red zaklepanja, končni avtomat statusov, idempotentna odpoved, audit brisanja strank
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
@@ -56,6 +57,9 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `admin_create_appointment(...)` | authenticated | Ročna/telefonska rezervacija za obstoječo stranko (samo aktivne storitve), uporabi posebne nastavitve stranke |
 | `admin_create_appointment_new_customer(...)` | authenticated | Nova (ali po telefonu obstoječa) stranka + rezervacija v **eni** transakciji; ključ preverjen pod zaklepom |
 | `public_create_booking(...)` | service_role | Javna rezervacija: najde/ustvari stranko po telefonu (obstoječe ne spreminja), privzeto trajanje, min. najava, outbox |
+| `public_find_booking_by_key(slug, key)` | service_role | Replay javne rezervacije (le `pub:` ključi in vir `online`, brez žetona) |
+| `public_booking_by_token(token)` | service_role | Pogled stranke na svoj termin, brez osebnih podatkov |
+| `rate_limit_hit(key, limit, window)` | service_role | Atomarno štetje zahtev v fiksnem oknu (`rate_limit_buckets`, RLS, brez pravic za anon/authenticated) |
 | `admin_cancel_appointment`, `public_cancel_booking(token)` | authenticated / service_role | Odpoved, preklic opomnikov, obvestilo; ponovna admin odpoved je brez učinka |
 | `admin_reschedule_appointment` | authenticated | Premik (posnetek trajanja ostane), nov žeton, obvestilo |
 | `admin_set_appointment_status` | authenticated | Prehodi: `confirmed→in_progress`, `confirmed→no_show` (po začetku), `in_progress→confirmed` |

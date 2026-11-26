@@ -31,13 +31,17 @@ export const optionalEmailSchema = z
   .transform((v) => (v ? v : undefined))
   .pipe(z.email("E-poštni naslov ni veljaven.").optional());
 
+export const RESERVED_SLUGS = ["manage"];
+
 export const slugSchema = z
   .string()
   .trim()
   .toLowerCase()
   .min(3, "Najmanj 3 znaki.")
   .max(60)
-  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Uporabite male črke, številke in vezaje (npr. salon-marko).");
+  .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "Uporabite male črke, številke in vezaje (npr. salon-marko).")
+  // "/book/manage" is the booking management page
+  .refine((v) => !RESERVED_SLUGS.includes(v), "Ta naslov je rezerviran. Izberite drugega.");
 
 export const uuidSchema = z.uuid();
 

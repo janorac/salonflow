@@ -75,6 +75,12 @@ export function isoWeekday(date: LocalDate): number {
   return day === 0 ? 7 : day;
 }
 
+export function isLocalDate(value: unknown): value is LocalDate {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
 export function addDays(date: LocalDate, days: number): LocalDate {
   const [y, mo, d] = parseDate(date);
   return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);

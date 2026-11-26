@@ -51,7 +51,17 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 ## Realtime
 
 - Frizer: zasebni *broadcast* kanal `salon:<id>:calendar`. Sprožilca na `appointments` in `blocked_times` pošljeta samo `{table, op, id}` (brez osebnih podatkov); pravico do kanala preverja RLS na `realtime.messages`. Koledar ob sporočilu ponovno prebere podatke prek `admin_calendar_data` (RLS + preverjanje vloge). Rezervno: osvežitev vsako minuto (ko je zavihek viden), ob vrnitvi na zavihek, ob ponovni povezavi v omrežje in po ponovni naročnini na kanal.
-- Javna stran: ne posluša tabel (anon nima dostopa). Ob izbiri datuma in pred potrditvijo ponovno pridobi termine; ob 409 ponudi osvežitev. (Morebitni kasnejši dodatek: Realtime *broadcast* kanal na salon z dogodkom brez osebnih podatkov.)
+- Javna stran: ne posluša tabel (anon nima dostopa). Strežniško upodobljena; osveži se vsakih 60 s (ko je zavihek viden), ob vrnitvi na zavihek in po 409, ko takoj prikaže nov seznam prostih terminov.
+
+### Javno naročanje (Faza 6)
+
+```
+/book/[slug] (RSC) ─┐                       ┌─ lib/availability (način public)
+/api/public/*  ─────┼─ lib/booking/public ──┤
+Server Actions ─────┘   + lib/api/rate-limit └─ RPC (service_role): public_salon, public_availability_data,
+                                                 public_create_booking → _create_appointment (isto kot admin)
+```
+API in Server Actions uporabljata isto `lib/booking/public.ts`; noben sloj ne računa razpoložljivosti po svoje.
 
 ## Prihodnje razširitve
 

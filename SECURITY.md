@@ -19,6 +19,9 @@ Stanje: po tehnični reviziji pred Fazo 6 (2026-11-25). Dokument opisuje **dejan
 | Osirotele stranke ob neuspešni rezervaciji | Nova stranka + rezervacija v eni transakciji (`admin_create_appointment_new_customer`) | SQL 50, unit, API |
 | Ugibanje povezave za odpoved | 32 bajtov naključnega žetona, v bazi samo SHA-256; enaka napaka za neveljaven/že odpovedan termin | SQL 10 |
 | Zloraba SECURITY DEFINER | Vse imajo `search_path = ''`, popolnoma kvalificirana imena; notranje funkcije `_*` niso izvršljive za `authenticated`; `public_*` in outbox le `service_role` (preverjeno v katalogu) | SQL 50 |
+| Javno naročanje | Strežnik vsili `pub:` ključ, privzeto trajanje, ceno; odgovori brez notranjih ID-jev, varnostnega časa in osebnih podatkov; enotno sporočilo za neveljaven/porabljen žeton (ni enumeracije) | SQL 60, `public_test.py` |
+| Žeton za odpoved | 256-bitni naključni žeton, v bazi le SHA-256; strani `no-referrer` + `noindex`; replay ga ne vrne ponovno | SQL 60 |
+| Zloraba javnega obrazca | Rate limit (IP 10/h, telefon 5/h, branje 300/5 min, odpoved 30/h – nastavljivo z env), honeypot, obvezna potrditev obvestila | `public_test.py`, concurrency.sh |
 | Uhajanje skrivnosti | `SUPABASE_SECRET_KEY` le v `lib/supabase/admin.ts` z `import "server-only"`; nikoli `NEXT_PUBLIC_`; trenutno še nikjer uporabljen | pregled kode |
 | CSRF – Admin API | Pisalne zahteve s piškotkom zahtevajo `Origin` iste domene (ali `Sec-Fetch-Site: same-origin`); Bearer žetoni niso izpostavljeni CSRF | API |
 | CSRF – Server Actions | Vgrajena zaščita Next.js (primerjava `Origin` in `Host`) | – (zanašamo se na ogrodje) |
@@ -62,7 +65,7 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 
 ## Odprta tveganja (pred produkcijo)
 
-1. **Rate limiting ni implementiran** (ne za Admin API ne za javne endpointe) – načrtovan v Fazi 6.
+1. **Rate limiting** je implementiran za javne endpointe in javne Server Actions (na IP in na telefonsko številko). Admin API ga še nima (zaščiten s prijavo). Omejevalnik se ob napaki baze odpre (namerno). IP se bere iz `x-real-ip`/`x-forwarded-for`, kar je zanesljivo le za Vercelovim proxyjem.
 2. **Pravi Supabase ni preizkušen**: Auth (piškotki, `getClaims`), PostgREST (vgnezdene poizvedbe), Realtime politika na `realtime.messages` in prejemanje `realtime.send` na zasebnem kanalu so testirani le z emulacijo/posnemanjem.
 3. Blokado je mogoče ustvariti čez obstoječo rezervacijo (namerno – z opozorilom); neposreden INSERT/UPDATE v `blocked_times` mimo `admin_add_blocked_time` ne zaklene vrstice frizerja (invariante to ne krši, ker so prekrivanja blokad z rezervacijami dovoljena).
 4. Upravljanje članov in vlog ter audit sprememb vlog ne obstaja.
@@ -73,7 +76,7 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 - [ ] Migracije uporabljene na staging projektu; Supabase *Security Advisor* brez opozoril
 - [ ] SQL testi (`npm run test:db`) prilagojeni in pognani na staging bazi
 - [ ] Ročni preizkus prijave, koledarja in Realtime (dve napravi, dva salona)
-- [ ] Rate limiting aktiven
+- [x] Rate limiting aktiven (javni del; vrednosti preveriti v produkciji)
 - [ ] Backup (PITR) vklopljen
 - [ ] Monitoring napak in outbox (število `failed`)
 - [ ] Pogodba o obdelavi podatkov s SMS/e-poštnim ponudnikom
