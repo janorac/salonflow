@@ -12,7 +12,7 @@ Stanje: **2026-11-26** (po Fazi 7)
 | 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. Izjema: `GET /api/admin/analytics` → Faza 8 | ✅ |
 | 6 | ✅ Javna stran `/book/[slug]` (3 koraki, mobilno), potrditvena/odpovedna stran `/book/manage?t=…`, `/api/public/*`, rate limiting v bazi, varna odpoved z žetonom, obvestilo o obdelavi podatkov. Uporablja **isti** `lib/availability` (način `public`) in iste SQL funkcije kot admin. Preverjeno lokalno; na pravem Supabase še ne | ✅ lokalno |
 | 7 | ✅ Outbox worker (Vercel Cron + takojšnje pošiljanje prek `after()`), žetoni prevzema, ponovitve z eksponentnim čakanjem, zastarela sporočila se ne pošljejo, SMS adapter (Infobip), e-poštni adapter (Resend), slovenske predloge (SMS + HTML/tekst). Glej `NOTIFICATIONS.md`. Preverjeno lokalno s posnemanimi ponudniki; pravi Infobip/Resend in pravi Supabase še nista preizkušena | ✅ lokalno |
-| 8 | Statistika, končni dashboard, mobilna optimizacija, varnostni pregled, test s frizerjem | |
+| 8 | ⏳ Korak 1 ✅: staging Supabase – migracije 1–8, primerjava sheme, Advisor, varnostni/RLS/outbox preizkus 45/46 (`STAGING_VERIFICATION.md`). Ostalo: Realtime na pravi aplikaciji, Vercel preview, indeksi FK, statistika, dashboard, mobilna optimizacija, GDPR izvoz/hramba, test s frizerjem | |
 
 ## Testna pokritost obveznih scenarijev (§15)
 

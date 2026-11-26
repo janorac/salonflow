@@ -35,7 +35,7 @@ create or replace function public._notification_obsolete_reason(
 )
 returns text
 language sql
-immutable
+stable -- uses now(): must not be immutable
 set search_path = ''
 as $$
   select case

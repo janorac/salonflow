@@ -70,7 +70,7 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 ## Odprta tveganja (pred produkcijo)
 
 1. **Rate limiting** je implementiran za javne endpointe in javne Server Actions (na IP in na telefonsko številko). Admin API ga še nima (zaščiten s prijavo). Omejevalnik se ob napaki baze odpre (namerno). IP se bere iz `x-real-ip`/`x-forwarded-for`, kar je zanesljivo le za Vercelovim proxyjem.
-2. **Pravi Supabase ni preizkušen**: Auth (piškotki, `getClaims`), PostgREST (vgnezdene poizvedbe), Realtime politika na `realtime.messages` in prejemanje `realtime.send` na zasebnem kanalu so testirani le z emulacijo/posnemanjem.
+2. **Pravi Supabase delno preizkušen** (staging, `STAGING_VERIFICATION.md`): RLS, pravice, rezervacije in outbox na PostgreSQL 17 delujejo. Še ne preizkušeno: Auth (piškotki, `getClaims`), PostgREST (vgnezdene poizvedbe), Realtime politika na `realtime.messages` in prejemanje `realtime.send` na zasebnem kanalu so testirani le z emulacijo/posnemanjem.
 3. Blokado je mogoče ustvariti čez obstoječo rezervacijo (namerno – z opozorilom); neposreden INSERT/UPDATE v `blocked_times` mimo `admin_add_blocked_time` ne zaklene vrstice frizerja (invariante to ne krši, ker so prekrivanja blokad z rezervacijami dovoljena).
 4. Upravljanje članov in vlog ter audit sprememb vlog ne obstaja.
 5. Monitoring, backup (PITR) in pogodba o obdelavi (DPA) z Infobip in Resend niso urejeni. Resend: preverite lokacijo obdelave podatkov (EU) pred produkcijo.
@@ -78,8 +78,8 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
 
 ## Pred produkcijo (kontrolni seznam)
 
-- [ ] Migracije uporabljene na staging projektu; Supabase *Security Advisor* brez opozoril
-- [ ] SQL testi (`npm run test:db`) prilagojeni in pognani na staging bazi
+- [x] Migracije uporabljene na staging projektu (`salonflow-staging`, 2026-11-26); Security Advisor brez napak, opozorila pregledana (`STAGING_VERIFICATION.md`)
+- [x] Varnostni/RLS/outbox preizkus na staging bazi (`tests/staging/verify.sql`: 45/46; Realtime dostava še ni preverjena)
 - [ ] Ročni preizkus prijave, koledarja in Realtime (dve napravi, dva salona)
 - [x] Rate limiting aktiven (javni del; vrednosti preveriti v produkciji)
 - [ ] Backup (PITR) vklopljen
