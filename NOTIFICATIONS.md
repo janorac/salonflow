@@ -91,7 +91,7 @@ Testirano (`tests/ui/notifications_test.py`): ponudnik sprejme, odgovor se izgub
 1. **Infobip:** račun → API key (obseg `sms:message:send` in branje dnevnikov), osnovni URL računa, pošiljatelj. V preizkusnem računu lahko pošiljate le na svojo potrjeno številko.
 2. **Resend:** potrdite domeno, ustvarite API ključ (pošiljanje).
 3. **Vercel → Project → Settings → Environment Variables** (Production): `INFOBIP_BASE_URL`, `INFOBIP_API_KEY`, `INFOBIP_SENDER`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET` (npr. `openssl rand -hex 32`), `NEXT_PUBLIC_SITE_URL` (javni URL, potreben za povezavo za odpoved), `SUPABASE_SECRET_KEY`.
-4. **Vercel Cron:** `vercel.json` že vsebuje `{"path": "/api/cron/notifications", "schedule": "* * * * *"}`. Vercel ob vsakem klicu doda `Authorization: Bearer $CRON_SECRET`.
+4. **Vercel Cron:** `vercel.json` trenutno vsebuje **dnevni** urnik (`17 5 * * *`, UTC), ker paket Hobby zavrne namestitev z vsakominutnim cronom (preverjeno 26. 11. 2026: `cron_jobs_limits_reached`). Na paketu Pro ga spremenite v `* * * * *`. Vercel ob vsakem klicu doda `Authorization: Bearer $CRON_SECRET`. Cron teče samo za produkcijske namestitve.
    - Na **Hobby** paketu Vercel dovoli cron največ enkrat na dan (z odstopanjem do ene ure) – deploy z vsakominutnim urnikom ne bo uspel. Možnosti: Pro paket (na minuto), zunanji razporejevalnik (npr. Supabase `pg_cron` + `pg_net`, ki kliče endpoint z isto glavo), ali urnik spremenite na dnevni in se zanašate na takojšnje pošiljanje (opomniki bi bili tedaj netočni – ne priporočam).
 5. Preizkus: ustvarite rezervacijo na svojo številko → SMS mora prispeti v nekaj sekundah; `curl -H "Authorization: Bearer $CRON_SECRET" https://<domena>/api/cron/notifications` vrne povzetek.
 
