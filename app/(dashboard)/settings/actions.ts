@@ -5,6 +5,7 @@ import { canManage, requireSalon } from "@/lib/auth/session";
 import { checkbox, formValues, optionalText, zodFieldErrors, type FormState } from "@/lib/actions/form-state";
 import { zonedTimeToEpoch } from "@/lib/availability";
 import { toDomainError } from "@/lib/booking/errors";
+import { type PlanDay } from "@/lib/schedule/plan";
 import { type DaySchedule } from "@/lib/schedule/week";
 import * as schedule from "@/lib/admin/schedule";
 import { getAdminContext } from "@/lib/admin/session";
@@ -86,6 +87,20 @@ export async function saveWorkingHours(week: DaySchedule[]): Promise<{ ok: boole
   if (!result.ok) return { ok: false, message: result.error.message, dayErrors: result.dayErrors };
   refresh();
   return { ok: true, message: "Delovni čas je shranjen." };
+}
+
+export async function saveDayPlan(days: PlanDay[]): Promise<{ ok: boolean; message: string; dayErrors?: Record<string, string> }> {
+  const ctx = await getAdminContext();
+  const result = await schedule.saveDayPlan(ctx, days);
+  if (!result.ok) return { ok: false, message: result.error.message, dayErrors: result.dayErrors };
+  refresh();
+  const outside = result.data.appointmentsOutside;
+  return {
+    ok: true,
+    message: outside > 0
+      ? `Urnik je shranjen. Pozor: ${outside === 1 ? "1 termin je" : `${outside} terminov je`} zdaj izven delovnega časa – ostanejo rezervirani, preverite jih v koledarju.`
+      : "Urnik je shranjen.",
+  };
 }
 
 export async function addScheduleException(_prev: FormState, formData: FormData): Promise<FormState> {

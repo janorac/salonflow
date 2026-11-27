@@ -55,6 +55,8 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | PATCH | `/services/:id` | owner, manager | Delna sprememba (obstoječi termini obdržijo svoj posnetek) |
 | GET | `/schedule` | vsi | Tedenski urnik, prihodnje izjeme in blokade |
 | PUT | `/schedule` | owner, manager | `{ weekly: [7 × { weekday, open, intervals: [{start,end}] }] }` – atomično |
+| GET | `/schedule/days?week=YYYY-MM-DD` | vsi | Urnik po dnevih za teden (ponedeljek tega datuma): redni urnik, 7 dni z načinom `regular`/`custom`/`closed`, prejšnji teden |
+| PUT | `/schedule/days` | owner, manager | `{ days: [{ date, mode, intervals?, reason? }] }` (1–31 dni, ne v preteklosti, ≤ 366 dni vnaprej, ≤ 6 intervalov, brez prekrivanj) – atomično; vrne `appointmentsOutside` (termini, ki so zdaj izven delovnega časa, ostanejo rezervirani) |
 | POST | `/blocked-times` | vsi | `{ startAt, endAt, reason? }` → `overlappingAppointments` (opozorilo) |
 | DELETE | `/blocked-times/:id` | owner, manager | |
 

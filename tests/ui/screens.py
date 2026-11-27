@@ -30,7 +30,7 @@ def check(cond, msg):
 
 pages = ["/dashboard", "/services", "/services/new", "/customers", "/customers?q=ana",
          "/customers/c0000000-0000-4000-8000-000000000001", "/customers/new",
-         "/settings", "/settings/schedule", "/settings/absences",
+         "/settings", "/settings/schedule", "/settings/plan", "/settings/absences",
          "/calendar", "/calendar?view=week", "/calendar?new=now"]
 
 with sync_playwright() as p:
@@ -112,6 +112,80 @@ with sync_playwright() as p:
     check(bool(w) and w[-1]["body"]["p_start_at"] == "2027-01-15T11:00:00.000Z", f"blocked time stored as UTC ({w[-1]['body'] if w else None})")
     check(page.is_visible("text=preverite koledar"), "overlap warning shown")
 
+    # 6b. urnik po dnevih: plan individual days of a future week
+    from datetime import date, timedelta
+    def monday_of(d):
+        return d - timedelta(days=d.weekday())
+    def day_plans():
+        return json.loads(urllib.request.urlopen(mock + "/__day_plan").read())
+    today_utc = datetime.now(ZoneInfo('UTC')).date()
+    vac_week = monday_of(today_utc + timedelta(days=10))
+    page.goto(f"{base}/settings/plan?week={vac_week}", wait_until="networkidle")
+    check(page.locator("[data-testid=plan-day]").count() == 7, "plan shows 7 days of the selected week")
+    vac_day = today_utc + timedelta(days=10)
+    vac_section = page.locator("[data-testid=plan-day]").nth(vac_day.weekday())
+    check(vac_section.get_by_role("radio", name="Ne delam").get_attribute("aria-checked") == "true",
+          "saved day off (from Odsotnosti) shows as 'Ne delam'")
+
+    plan_week = monday_of(today_utc + timedelta(days=35))
+    page.goto(f"{base}/settings/plan?week={plan_week}", wait_until="networkidle")
+    days = page.locator("[data-testid=plan-day]")
+    check(days.nth(0).get_by_role("radio", name="Redni urnik").get_attribute("aria-checked") == "true", "untouched days follow the regular schedule")
+    check("38 h" in page.locator("[data-testid=plan-total]").inner_text(), f"week total from regular hours ({page.locator('[data-testid=plan-total]').inner_text()})")
+    mon = days.nth(0)
+    mon.get_by_role("radio", name="Po meri").click()
+    check(mon.get_by_label("Ponedeljek, začetek 1").input_value() == "08:00" and mon.get_by_label("Ponedeljek, konec 1").input_value() == "16:00",
+          "'Po meri' starts from the regular hours of that day")
+    mon.get_by_label("Ponedeljek, konec 1").select_option("12:00")
+    mon.get_by_role("button", name="Dodaj interval").click()
+    mon.get_by_label("Ponedeljek, začetek 2").select_option("14:00")
+    mon.get_by_label("Ponedeljek, konec 2").select_option("19:00")
+    tue = days.nth(1)
+    tue.get_by_role("radio", name="Ne delam").click()
+    tue.get_by_label("Torek: opomba").fill("Dopust")
+    tue.get_by_role("button", name="Enako tudi naslednji dan").click()
+    check(days.nth(2).get_by_role("radio", name="Ne delam").get_attribute("aria-checked") == "true", "copy a day to the next day")
+    page.screenshot(path=f"{out}/plan_edit_desktop.png", full_page=True)
+    page.get_by_role("button", name="Shrani urnik tedna").click()
+    page.wait_for_selector("text=Urnik je shranjen.")
+    last = day_plans()[-1]
+    by_date = {d["date"]: d for d in last}
+    mon_s, tue_s, wed_s = str(plan_week), str(plan_week + timedelta(days=1)), str(plan_week + timedelta(days=2))
+    check(len(last) == 7 and by_date[mon_s]["mode"] == "custom"
+          and by_date[mon_s]["intervals"] == [{"start": "08:00", "end": "12:00"}, {"start": "14:00", "end": "19:00"}]
+          and by_date[tue_s] == {"date": tue_s, "mode": "closed", "intervals": [], "reason": "Dopust"}
+          and by_date[wed_s]["mode"] == "closed"
+          and by_date[str(plan_week + timedelta(days=3))]["mode"] == "regular",
+          f"whole week saved in one request ({last[:3]})")
+    check(page.is_visible("text=izven delovnega časa"), "warning about appointments outside the new hours")
+
+    page.reload(wait_until="networkidle")
+    days = page.locator("[data-testid=plan-day]")
+    check(days.nth(0).get_by_role("radio", name="Po meri").get_attribute("aria-checked") == "true"
+          and days.nth(0).get_by_label("Ponedeljek, začetek 2").input_value() == "14:00", "saved plan is shown after reload")
+
+    # invalid day is blocked client-side
+    thu = days.nth(3)
+    thu.get_by_role("radio", name="Po meri").click()
+    thu.get_by_label("Četrtek, konec 1").select_option("06:00")
+    n_before = len(day_plans())
+    page.get_by_role("button", name="Shrani urnik tedna").click()
+    check(thu.locator("[role=alert]").is_visible() and len(day_plans()) == n_before, "reversed interval is rejected before saving")
+
+    # next week: copy the previous week
+    check(page.get_by_role("link", name="Naslednji teden").get_attribute("href") == f"/settings/plan?week={plan_week + timedelta(days=7)}",
+          "week navigation links to the next week")
+    page.goto(f"{base}/settings/plan?week={plan_week + timedelta(days=7)}", wait_until="networkidle")
+    page.get_by_role("button", name="Kopiraj prejšnji teden").click()
+    page.get_by_role("button", name="Shrani urnik tedna").click()
+    page.wait_for_selector("text=Urnik je shranjen.")
+    nxt = {d["date"]: d for d in day_plans()[-1]}
+    check(nxt[str(plan_week + timedelta(days=7))]["mode"] == "custom" and nxt[str(plan_week + timedelta(days=8))]["mode"] == "closed",
+          "'Kopiraj prejšnji teden' copies the plan weekday by weekday")
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.screenshot(path=f"{out}/plan_mobile.png", full_page=True)
+    page.set_viewport_size({"width": 1280, "height": 900})
+
     # 7. apply duration suggestion (customer detail)
     page.goto(base + "/customers/c0000000-0000-4000-8000-000000000001", wait_until="networkidle")
     page.get_by_role("button", name="Uporabi 60 min").click()
@@ -161,6 +235,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Shrani rezervacijo").click()
     page.wait_for_selector("text=Ta čas je že zaseden")
     check(len(rpc_calls("admin_create_appointment")) == before, "overlapping booking is rejected before reaching the DB")
+    check(page.locator("#time").input_value() == "11:30", "chosen time is kept after a conflict error")
     page.screenshot(path=f"{out}/desktop_calendar_conflict.png", full_page=True)
 
     # 3. outside working hours -> explicit confirmation required
@@ -168,6 +243,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Shrani rezervacijo").click()
     page.wait_for_selector("text=izven delovnega časa")
     check(len(rpc_calls("admin_create_appointment")) == before, "outside hours is not saved without confirmation")
+    check(page.locator("#time").input_value() == "19:00", "chosen time is kept while asking for confirmation")
     page.get_by_label("Da, rezerviraj izven delovnega časa").check()
     page.get_by_role("button", name="Shrani rezervacijo").click()
     page.wait_for_url(re.compile(r".*appt="))

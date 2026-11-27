@@ -9,6 +9,7 @@ Migracije: `supabase/migrations/`
 8. `20261126000008_notifications.sql` – `claim_token`, `last_attempt_at`; nove `claim_notifications(limit, kanali, lock_seconds)`, `mark_notification_sent(id, claim_token, provider_id)`, `mark_notification_failed(id, claim_token, napaka, retryable, retry_after)`; preklic zastarelih sporočil; `notification_outbox_stats()`; `payload` ni berljiv za `authenticated`
 7. `20261126000007_public_booking.sql` – žeton za odpoved le v javnem toku, `public_find_booking_by_key`, `public_booking_by_token`, `rate_limit_buckets` + `rate_limit_hit`, rezerviran slug `manage`
 6. `20261125000006_audit_fixes.sql` – popravki revizije: nespremenljiv `salon_id`/`id`, nova stranka + rezervacija v eni transakciji, replay ob `unique_violation`, vrstni red zaklepanja, končni avtomat statusov, idempotentna odpoved, audit brisanja strank
+9. `20261127000009_day_plan.sql` – `admin_save_day_plan(salon, days jsonb)`: urnik po dnevih vnaprej (zamenja izjeme za izbrane datume v eni transakciji)
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 
@@ -69,6 +70,7 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `customer_service_summary(customer)` | authenticated (RLS) | Po storitvah: privzeto/posebno trajanje, št. obiskov, povprečje |
 | `admin_save_working_hours(salon, intervals)` | owner/manager | Atomično zamenja tedenski urnik, zavrne prekrivanja |
 | `admin_set_schedule_exception(salon, od, do, zaprto, …)` | owner/manager | Dopust/praznik/poseben dan za razpon (≤ 3 mesece) |
+| `admin_save_day_plan(salon, days)` | owner/manager | Urnik po dnevih: za vsak datum redni urnik / lastni intervali / ne dela; preveri pretekle datume, podvojene datume, prekrivanja; vrne število terminov izven novega urnika; audit |
 | `admin_add_blocked_time(salon, od, do, razlog)` | vsi člani | Blokada; vrne število prekritih rezervacij |
 | `admin_move_service(service, ±1)` | owner/manager | Spremeni vrstni red |
 | `admin_calendar_data(salon, od, do)` | vsi člani | Rezervacije (z imenom stranke in storitvijo), blokade, urnik, izjeme za obdobje ≤ 43 dni |

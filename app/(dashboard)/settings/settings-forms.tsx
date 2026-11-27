@@ -85,7 +85,7 @@ export function BookingSettingsForm({ initial, disabled }: {
               defaultChecked={v ? v.bookingPageEnabled === "on" : initial.bookingPageEnabled} />
             <div className="grid gap-5 sm:grid-cols-2">
               <Field label="Najkasneje koliko prej se stranka lahko naroči" htmlFor="minNotice" error={fe.minNotice}>
-                <Select id="minNotice" name="minNotice" defaultValue={v?.minNotice ?? String(initial.minNotice)}>
+                <Select key={`k-${v?.minNotice ?? String(initial.minNotice)}`} id="minNotice" name="minNotice" defaultValue={v?.minNotice ?? String(initial.minNotice)}>
                   {NOTICE_OPTIONS.map(([val, label]) => <option key={val} value={val}>{label}</option>)}
                   {!NOTICE_OPTIONS.some(([val]) => val === initial.minNotice) ? <option value={initial.minNotice}>{initial.minNotice} min</option> : null}
                 </Select>
@@ -95,12 +95,12 @@ export function BookingSettingsForm({ initial, disabled }: {
                   defaultValue={v?.maxAdvance ?? String(initial.maxAdvance)} aria-invalid={!!fe.maxAdvance} />
               </Field>
               <Field label="Termini se začnejo na vsakih" htmlFor="slotInterval" error={fe.slotInterval}>
-                <Select id="slotInterval" name="slotInterval" defaultValue={v?.slotInterval ?? String(initial.slotInterval)}>
+                <Select key={`k-${v?.slotInterval ?? String(initial.slotInterval)}`} id="slotInterval" name="slotInterval" defaultValue={v?.slotInterval ?? String(initial.slotInterval)}>
                   {INTERVAL_OPTIONS.map((m) => <option key={m} value={m}>{m} minut</option>)}
                 </Select>
               </Field>
               <Field label="Opomnik stranki" htmlFor="reminderHours" error={fe.reminderHours}>
-                <Select id="reminderHours" name="reminderHours" defaultValue={v?.reminderHours ?? String(initial.reminderHours)}>
+                <Select key={`k-${v?.reminderHours ?? String(initial.reminderHours)}`} id="reminderHours" name="reminderHours" defaultValue={v?.reminderHours ?? String(initial.reminderHours)}>
                   {REMINDER_OPTIONS.map(([h, label]) => <option key={h} value={h}>{label} pred terminom</option>)}
                   {!REMINDER_OPTIONS.some(([h]) => h === initial.reminderHours) ? <option value={initial.reminderHours}>{initial.reminderHours} ur</option> : null}
                 </Select>
@@ -144,10 +144,10 @@ export function ExceptionForm({ today }: { today: string }) {
               {kind === "special" ? (
                 <>
                   <Field label="Začetek" htmlFor="ex-start" error={fe.start}>
-                    <TimeSelect id="ex-start" name="start" step={5} className="w-full tabular-nums" defaultValue={v.start ?? "09:00"} />
+                    <TimeSelect key={`k-${v.start ?? "09:00"}`} id="ex-start" name="start" step={5} className="w-full tabular-nums" defaultValue={v.start ?? "09:00"} />
                   </Field>
                   <Field label="Konec" htmlFor="ex-end" error={fe.end}>
-                    <TimeSelect id="ex-end" name="end" step={5} className="w-full tabular-nums" defaultValue={v.end ?? "13:00"} />
+                    <TimeSelect key={`k-${v.end ?? "13:00"}`} id="ex-end" name="end" step={5} className="w-full tabular-nums" defaultValue={v.end ?? "13:00"} />
                   </Field>
                 </>
               ) : null}
@@ -175,10 +175,10 @@ export function BlockedTimeForm({ today }: { today: string }) {
                 <Input id="bl-date" name="date" type="date" min={today} defaultValue={v.date ?? today} aria-invalid={!!fe.date} />
               </Field>
               <Field label="Od" htmlFor="bl-start" error={fe.start}>
-                <TimeSelect id="bl-start" name="start" step={5} className="w-full tabular-nums" defaultValue={v.start ?? "12:00"} aria-invalid={!!fe.start} />
+                <TimeSelect key={`k-${v.start ?? "12:00"}`} id="bl-start" name="start" step={5} className="w-full tabular-nums" defaultValue={v.start ?? "12:00"} aria-invalid={!!fe.start} />
               </Field>
               <Field label="Do" htmlFor="bl-end" error={fe.end}>
-                <TimeSelect id="bl-end" name="end" step={5} className="w-full tabular-nums" defaultValue={v.end ?? "13:00"} aria-invalid={!!fe.end} />
+                <TimeSelect key={`k-${v.end ?? "13:00"}`} id="bl-end" name="end" step={5} className="w-full tabular-nums" defaultValue={v.end ?? "13:00"} aria-invalid={!!fe.end} />
               </Field>
             </div>
             <Field label="Razlog (neobvezno)" htmlFor="bl-reason" error={fe.reason}>
