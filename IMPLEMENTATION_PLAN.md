@@ -83,6 +83,20 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 4. Obstoječi termini, ki po spremembi padejo izven delovnega časa, se **ne** odpovejo samodejno – frizer dobi opozorilo s številom terminov.
 5. Popravljena napaka v obrazcih: po napaki strežnika (zaseden čas, izven delovnega časa) se je izbrana ura v spustnem seznamu vrnila na prvotno vrednost; zdaj ostane izbrana (regresijski UI test).
 
+## Predlog za prodajo (čaka potrditev lastnika)
+
+Vir: dokument »SalonFlow – načrt prodaje in poslovanja« in preglednica »SalonFlow – izračun donosnosti« (2026-11-27). Nič od spodnjega še ni implementirano; točka 1 spreminja zaklenjeno odločitev »Obvestila: SMS in e-pošta«, zato zahteva izrecno potrditev.
+
+| Prioriteta | Funkcionalnost | Razlog |
+|---|---|---|
+| 1 | E-poštni opomnik 24 h prej + priponka »Dodaj v koledar« (.ics); e-pošta privzeti kanal | SMS v Sloveniji ~0,14 €/sporočilo (Infobip cenik) – ~62 €/salon/mesec, več kot naročnina |
+| 2 | SMS kot nastavitev salona + SMS-paketi (stanje, poraba, blokada ob 0) | SMS kot plačljiv dodatek |
+| 3 | Naročnine in računi (paket, število frizerjev, opomin ob neplačilu) | zaračunavanje |
+| 4 | Več frizerjev na salon (izbira frizerja pri javnem naročanju) | cena +10 €/frizer |
+| 5 | Polog pri spletni rezervaciji | manj neprihodov |
+| 6 | PWA | namestitev na telefon/tablico |
+| 7 | Mesečno poročilo salonu | manj odhodov |
+
 ## Testiranje
 
 | Ukaz | Kaj preveri |
