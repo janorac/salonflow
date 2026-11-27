@@ -1,8 +1,9 @@
 /** Working hours, exceptions and blocked time – used by Server Actions and the Admin API. */
 import { z } from "zod";
-import { localDateOf } from "@/lib/availability";
+import { addDays, localDateOf } from "@/lib/availability";
 import { ERRORS, failure, fromDbError, parseInput, success, type ServiceResult } from "@/lib/booking/result";
 import { groupExceptions, type ExceptionRange, type ExceptionRow } from "@/lib/schedule/exceptions";
+import { buildWeekPlan, mondayOf, validatePlan, type PlanDay } from "@/lib/schedule/plan";
 import { validateWeek, weekFromRows, weekToIntervals, type DaySchedule } from "@/lib/schedule/week";
 import { canManageRole, type AdminContext } from "./context";
 
@@ -140,4 +141,70 @@ export async function deleteBlockedTime(ctx: AdminContext, id: string): Promise<
   if (error) return failure(fromDbError(error));
   if (!data?.length) return failure(ERRORS.notFound("Blokada ne obstaja."));
   return success(null);
+}
+
+// --------------------------------------------------------------------------- "Načrt po dnevih"
+export const dayPlanInput = z
+  .array(
+    z.object({
+      date: z.string().regex(dateRe, "Neveljaven datum."),
+      mode: z.enum(["regular", "custom", "closed"]),
+      intervals: z.array(z.object({ start: z.string().regex(timeRe, "Vpišite čas."), end: z.string().regex(timeRe, "Vpišite čas.") })).max(6).default([]),
+      reason: z.string().trim().max(200).nullish(),
+    }),
+  )
+  .min(1, "Ni dni za shranjevanje.")
+  .max(31, "Shranite lahko največ 31 dni naenkrat.");
+
+export interface WeekPlanDto {
+  monday: string;
+  today: string;
+  regular: DaySchedule[];
+  days: PlanDay[];
+  previous: PlanDay[];
+}
+
+/** One week of the plan (and the week before it, for "Kopiraj prejšnji teden"). */
+export async function getWeekPlan(ctx: AdminContext, week: string | undefined, now = new Date()): Promise<ServiceResult<WeekPlanDto>> {
+  const today = localDateOf(now.getTime(), ctx.timezone);
+  const monday = mondayOf(week && dateRe.test(week) ? week : today);
+  const prevMonday = addDays(monday, -7);
+  const [hours, exceptions] = await Promise.all([
+    ctx.supabase.from("working_hours").select("weekday, start_time, end_time").eq("salon_id", ctx.salonId).eq("is_open", true),
+    ctx.supabase.from("schedule_exceptions").select("exception_date, is_closed, start_time, end_time, reason")
+      .eq("salon_id", ctx.salonId).gte("exception_date", prevMonday).lte("exception_date", addDays(monday, 6)),
+  ]);
+  const error = hours.error ?? exceptions.error;
+  if (error) return failure(fromDbError(error));
+  const rows = (exceptions.data ?? []) as ExceptionRow[];
+  return success({
+    monday,
+    today,
+    regular: weekFromRows((hours.data ?? []).map((r) => ({ weekday: r.weekday as number, start: r.start_time as string, end: r.end_time as string }))),
+    days: buildWeekPlan(monday, rows),
+    previous: buildWeekPlan(prevMonday, rows),
+  });
+}
+
+/** Saves the plan for up to 31 dates atomically. Returns how many appointments no longer fit (warning). */
+export async function saveDayPlan(
+  ctx: AdminContext,
+  input: unknown,
+): Promise<ServiceResult<{ days: number; appointmentsOutside: number }> & { dayErrors?: Record<string, string> }> {
+  if (!canManageRole(ctx.role)) return failure(ERRORS.forbidden(MANAGER_ONLY));
+  const parsed = parseInput(dayPlanInput, input);
+  if (!parsed.ok) return parsed;
+  const days = parsed.data.map((d) => ({ ...d, reason: d.reason ?? null }));
+  const dayErrors = validatePlan(days);
+  if (Object.keys(dayErrors).length) {
+    return {
+      ...failure({ status: 422, code: "validation_failed", message: "Popravite označene dneve.",
+        fieldErrors: Object.fromEntries(Object.entries(dayErrors).map(([d, m]) => [`date.${d}`, m])) }),
+      dayErrors,
+    };
+  }
+  const { data, error } = await ctx.supabase.rpc("admin_save_day_plan", { p_salon_id: ctx.salonId, p_days: days });
+  if (error) return failure(fromDbError(error));
+  const r = (data ?? {}) as { days?: number; appointmentsOutside?: number };
+  return success({ days: r.days ?? days.length, appointmentsOutside: r.appointmentsOutside ?? 0 });
 }

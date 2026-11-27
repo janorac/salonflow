@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils/cn";
 const TABS = [
   { href: "/settings", label: "Salon" },
   { href: "/settings/schedule", label: "Delovni čas" },
+  { href: "/settings/plan", label: "Urnik po dnevih" },
   { href: "/settings/absences", label: "Odsotnosti" },
 ];
 

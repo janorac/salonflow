@@ -78,7 +78,10 @@ select tests.expect_error(format($q$select public.admin_move_service(%L, 1)$q$, 
 select tests.expect_error(format($q$select public.admin_set_schedule_exception(%L, current_date, current_date, true)$q$,
   (select v from tests.ctx where k = 'salonA')), 'SF403');
 select tests.ok((public.admin_add_blocked_time((select v::uuid from tests.ctx where k = 'salonA'),
-  now() + interval '20 days', now() + interval '20 days 1 hour', 'Zobozdravnik'))->>'id' is not null,
+  -- fixed local time (18:00) so the block never collides with other tests, whatever time the suite runs
+  (date_trunc('day', now() at time zone 'Europe/Ljubljana') + interval '20 days 18 hours') at time zone 'Europe/Ljubljana',
+  (date_trunc('day', now() at time zone 'Europe/Ljubljana') + interval '20 days 19 hours') at time zone 'Europe/Ljubljana',
+  'Zobozdravnik'))->>'id' is not null,
   'employee can block time');
 with u as (update public.salon_settings set min_notice_minutes = 0 returning 1)
 select tests.ok((select count(*) from u) = 0, 'employee cannot change booking settings');

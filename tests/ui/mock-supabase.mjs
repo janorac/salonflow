@@ -292,6 +292,27 @@ export const accessToken = `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url({
   exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(Date.now() / 1000), session_id: "s1",
 })}.c2ln`;
 
+// ---------------------------------------------------------------- urnik po dnevih
+const dayPlanSaves = [];
+Object.assign(dynamicRpc, {
+  admin_save_day_plan: (b) => {
+    const days = b.p_days ?? [];
+    const dates = days.map((d) => d.date);
+    if (!days.length || days.length > 31 || new Set(dates).size !== dates.length) {
+      return { status: 400, data: { code: "SF422", message: "Neveljaven načrt.", details: null, hint: null } };
+    }
+    dayPlanSaves.push(days);
+    tables.schedule_exceptions = tables.schedule_exceptions.filter((e) => !dates.includes(e.exception_date));
+    for (const d of days) {
+      if (d.mode === "closed") tables.schedule_exceptions.push({ exception_date: d.date, is_closed: true, start_time: null, end_time: null, reason: d.reason ?? null });
+      if (d.mode === "custom") for (const iv of d.intervals) {
+        tables.schedule_exceptions.push({ exception_date: d.date, is_closed: false, start_time: iv.start + ":00", end_time: iv.end + ":00", reason: d.reason ?? null });
+      }
+    }
+    return { data: { days: days.length, rows: 0, appointmentsOutside: days.some((d) => d.mode === "closed") ? 1 : 0 } };
+  },
+});
+
 // ---------------------------------------------------------------- Faza 7: outbox + fake providers
 const outbox = [];
 const providerCalls = [];
@@ -311,6 +332,7 @@ Object.assign(dynamicRpc, {
     const due = outbox.filter((r) => b.p_channels.includes(r.channel) && r.attempts < r.max_attempts && r.scheduledAt <= nowMs
       && (r.status === "pending" || r.status === "failed")).slice(0, b.p_limit);
     for (const r of due) { r.status = "processing"; r.attempts++; r.claim_token = randomBytes(16).toString("hex"); }
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     return { data: due.map(({ scheduledAt, ...r }) => r) };
   },
   mark_notification_sent: (b) => {
@@ -380,6 +402,7 @@ const server = http.createServer((req, res) => {
       if (url.searchParams.get("due")) outbox.forEach((r) => { r.scheduledAt = 0; });
       return send(200, outbox.map(({ payload, ...r }) => ({ ...r, hasToken: Boolean(payload.cancelToken) })));
     }
+    if (url.pathname === "/__day_plan") return send(200, dayPlanSaves);
     if (url.pathname === "/__writes") return send(200, writes);
     if (url.pathname === "/__customers") return send(200, customers.map((c) => c.first_name));
     if (url.pathname === "/__appointments") return send(200, calAppointments.map((a) => ({ id: a.id, status: a.status, source: a.source, startAt: a.startAt })));

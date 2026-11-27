@@ -180,14 +180,14 @@ export function NewAppointmentForm({
       <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
       <input type="hidden" name="view" value={view} />
       <CustomerPicker initial={initialCustomer} error={fe.customerId ?? fe.firstName ?? fe.phone} values={state.values} />
-      <ServiceSelect services={services} defaultValue={v.serviceId} error={fe.serviceId} />
+      <ServiceSelect key={`svc-${v.serviceId ?? ""}`} services={services} defaultValue={v.serviceId} error={fe.serviceId} />
       <p className="-mt-2 text-xs text-ink-muted">Če ima stranka posebne nastavitve, se trajanje prilagodi samodejno.</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Datum" htmlFor="date" error={fe.date}>
           <Input id="date" name="date" type="date" defaultValue={v.date ?? date} />
         </Field>
         <Field label="Ura" htmlFor="time" error={fe.time}>
-          <TimeSelect id="time" name="time" step={5} className="w-full tabular-nums" defaultValue={v.time ?? time} />
+          <TimeSelect key={`t-${v.time ?? time}`} id="time" name="time" step={5} className="w-full tabular-nums" defaultValue={v.time ?? time} />
         </Field>
       </div>
       <fieldset>
@@ -241,10 +241,10 @@ export function EditAppointmentForm({
           <Input id="edit-date" name="date" type="date" defaultValue={v.date ?? date} />
         </Field>
         <Field label="Ura" htmlFor="edit-time" error={fe.time}>
-          <TimeSelect id="edit-time" name="time" step={5} className="w-full tabular-nums" defaultValue={v.time ?? time} />
+          <TimeSelect key={`t-${v.time ?? time}`} id="edit-time" name="time" step={5} className="w-full tabular-nums" defaultValue={v.time ?? time} />
         </Field>
       </div>
-      <ServiceSelect services={services} defaultValue={v.serviceId ?? serviceId} error={fe.serviceId} />
+      <ServiceSelect key={`svc-${v.serviceId ?? serviceId}`} services={services} defaultValue={v.serviceId ?? serviceId} error={fe.serviceId} />
       <p className="-mt-2 text-xs text-ink-muted">Pri isti storitvi ostanejo trajanje in cena, kot sta bila ob rezervaciji.</p>
       <Field label="Opomba" htmlFor="edit-note">
         <Textarea id="edit-note" name="note" rows={2} defaultValue={v.note ?? note} />
@@ -271,10 +271,10 @@ export function CompleteForm({ id, date, startTime, endTime, price }: { id: stri
       <input type="hidden" name="date" value={date} />
       <div className="grid grid-cols-3 gap-3">
         <Field label="Začetek" htmlFor="c-start" error={fe.startTime}>
-          <TimeSelect id="c-start" name="startTime" step={5} className="w-full tabular-nums" defaultValue={state.values?.startTime ?? startTime} />
+          <TimeSelect key={`s-${state.values?.startTime ?? startTime}`} id="c-start" name="startTime" step={5} className="w-full tabular-nums" defaultValue={state.values?.startTime ?? startTime} />
         </Field>
         <Field label="Konec" htmlFor="c-end" error={fe.endTime}>
-          <TimeSelect id="c-end" name="endTime" step={5} className="w-full tabular-nums" defaultValue={state.values?.endTime ?? endTime} />
+          <TimeSelect key={`e-${state.values?.endTime ?? endTime}`} id="c-end" name="endTime" step={5} className="w-full tabular-nums" defaultValue={state.values?.endTime ?? endTime} />
         </Field>
         <Field label="Cena (€)" htmlFor="c-price" error={fe.price}>
           <Input id="c-price" name="price" inputMode="decimal" defaultValue={state.values?.price ?? price} />

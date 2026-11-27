@@ -75,6 +75,14 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 8. **Opomnik je samo SMS** (kot doslej); e-poštni opomnik ni dodan.
 9. Natanko enkrat ni mogoče zagotoviti; e-pošta je zaščitena z idempotenčnim ključem, SMS z iskanjem po lastnem messageId pred ponovitvijo (podrobnosti v `NOTIFICATIONS.md`).
 
+## Urnik po dnevih – odločitve
+
+1. Nov zaslon **Nastavitve → Urnik po dnevih**: frizer za vsak dan v tednu vnaprej izbere *Redni urnik*, *Po meri* (do 6 intervalov) ali *Ne delam*; pomoč: »Kopiraj prejšnji teden«, »Enako tudi naslednji dan«, »Ves teden po rednem urniku«, prikaz skupnih ur tedna.
+2. Brez nove tabele: dnevi se shranijo kot `schedule_exceptions` (že podpira več intervalov na datum) – algoritem razpoložljivosti ostaja en sam, javno in admin naročanje ga uporabljata nespremenjeno.
+3. Shranjevanje tedna je ena transakcija (`admin_save_day_plan`); pretekli dnevi so zaklenjeni.
+4. Obstoječi termini, ki po spremembi padejo izven delovnega časa, se **ne** odpovejo samodejno – frizer dobi opozorilo s številom terminov.
+5. Popravljena napaka v obrazcih: po napaki strežnika (zaseden čas, izven delovnega časa) se je izbrana ura v spustnem seznamu vrnila na prvotno vrednost; zdaj ostane izbrana (regresijski UI test).
+
 ## Testiranje
 
 | Ukaz | Kaj preveri |
