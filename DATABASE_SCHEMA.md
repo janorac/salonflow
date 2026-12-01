@@ -12,6 +12,7 @@ Migracije: `supabase/migrations/`
 9. `20261127000009_day_plan.sql` – `admin_save_day_plan(salon, days jsonb)`: urnik po dnevih vnaprej (zamenja izjeme za izbrane datume v eni transakciji)
 10. `20261201000010_schedule_version.sql` – `staff_members.schedule_version` (sprožilca na `working_hours` in `schedule_exceptions`), `scheduleVersion` v podatkih razpoložljivosti, `public_create_booking(…, p_schedule_version)` zavrne (SF412) termin, izračunan iz starejšega urnika; enako `admin_create_appointment*` in `admin_update_appointment` (izvirniki preimenovani v `*_v1`, nedosegljivi za API vloge); povrnitev `supabase/rollback/20261201000010_schedule_version_down.sql`
 11. `20261201000011_safeupdate_fix.sql` – `admin_save_working_hours` in `admin_save_day_plan` praznita začasno tabelo s `truncate` (Supabase `pg-safeupdate` zavrne `DELETE` brez `WHERE`)
+12. `20261202000012_analytics_gdpr.sql` – indeksi za vse sestavljene tuje ključe (Advisor), `customers.anonymized_at` (zaščiten s sprožilcem), `salon_settings.retention_months` (12–120, privzeto 24), `admin_analytics`, `admin_export_customer`, `admin_anonymize_customer` / `_anonymize_customer`, `apply_data_retention`
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 
@@ -72,6 +73,10 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `customer_service_summary(customer)` | authenticated (RLS) | Po storitvah: privzeto/posebno trajanje, št. obiskov, povprečje |
 | `admin_save_working_hours(salon, intervals)` | owner/manager | Atomično zamenja tedenski urnik, zavrne prekrivanja |
 | `admin_set_schedule_exception(salon, od, do, zaprto, …)` | owner/manager | Dopust/praznik/poseben dan za razpon (≤ 3 mesece) |
+| `admin_analytics(salon, od, do)` | owner/manager | Statistika za ≤ 366 dni (lokalni datumi): obiski, prihodek (končna cena obiska), odpovedi, neprihodi, spletne rezervacije, nove stranke, povprečno dejansko trajanje, po dnevih, po storitvah, 10 najbolj rednih strank |
+| `admin_export_customer(stranka)` | owner/manager | GDPR izvoz (JSON), audit |
+| `admin_anonymize_customer(stranka)` | owner/manager | GDPR izbris (anonimizacija); zavrne pri prihodnjem terminu (SF422); idempotentno |
+| `apply_data_retention(batch)` | service_role | Politika hrambe (dnevni cron) |
 | `admin_save_day_plan(salon, days)` | owner/manager | Urnik po dnevih: za vsak datum redni urnik / lastni intervali / ne dela; preveri pretekle datume, podvojene datume, prekrivanja; vrne število terminov izven novega urnika; audit |
 | `admin_add_blocked_time(salon, od, do, razlog)` | vsi člani | Blokada; vrne število prekritih rezervacij |
 | `admin_move_service(service, ±1)` | owner/manager | Spremeni vrstni red |

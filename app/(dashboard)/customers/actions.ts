@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { formValues, type FormState } from "@/lib/actions/form-state";
 import { createCustomer, deleteCustomer as deleteCustomerService, setCustomerPreference, updateCustomer } from "@/lib/admin/customers";
+import { anonymizeCustomer as anonymizeCustomerService } from "@/lib/admin/gdpr";
 import { getAdminContext } from "@/lib/admin/session";
 
 export async function saveCustomer(customerId: string | null, _prev: FormState, formData: FormData): Promise<FormState> {
@@ -53,4 +54,13 @@ export async function deleteCustomer(customerId: string): Promise<void> {
   const ctx = await getAdminContext();
   const result = await deleteCustomerService(ctx, customerId);
   if (result.ok) redirect("/customers");
+}
+
+/** GDPR erasure: removes the customer's personal data, keeps anonymous history (irreversible). */
+export async function anonymizeCustomer(customerId: string): Promise<FormState> {
+  const ctx = await getAdminContext();
+  const result = await anonymizeCustomerService(ctx, customerId);
+  if (!result.ok) return { error: result.error.message };
+  refresh();
+  return { ok: true, message: "Osebni podatki stranke so odstranjeni." };
 }

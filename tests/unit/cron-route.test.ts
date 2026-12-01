@@ -44,3 +44,29 @@ describe("cron endpoint", () => {
     expect(await res.text()).not.toContain("hunter2");
   });
 });
+
+describe("maintenance cron endpoint", async () => {
+  const runRetention = vi.fn(async () => ({ customersAnonymized: 2, notificationsCleared: 5, auditDeleted: 0, rateLimitDeleted: 1 }));
+  vi.doMock("@/lib/admin/retention", () => ({ runRetention }));
+  const { GET: maintenance } = await import("@/app/api/cron/maintenance/route");
+  const original = process.env.CRON_SECRET;
+  afterEach(() => { process.env.CRON_SECRET = original; vi.restoreAllMocks(); });
+
+  it("requires the secret and returns counts only", async () => {
+    process.env.CRON_SECRET = "a-long-enough-cron-secret";
+    expect((await maintenance(req("Bearer wrong"))).status).toBe(401);
+    expect(runRetention).not.toHaveBeenCalled();
+    const res = await maintenance(req("Bearer a-long-enough-cron-secret"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ data: { customersAnonymized: 2, notificationsCleared: 5, auditDeleted: 0, rateLimitDeleted: 1 } });
+  });
+
+  it("job failure -> 500 without details", async () => {
+    process.env.CRON_SECRET = "a-long-enough-cron-secret";
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    runRetention.mockRejectedValueOnce(new Error("secret detail"));
+    const res = await maintenance(req("Bearer a-long-enough-cron-secret"));
+    expect(res.status).toBe(500);
+    expect(await res.text()).not.toContain("secret detail");
+  });
+});

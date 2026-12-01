@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { Card, CardTitle } from "@/components/ui/card";
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { BookingLink, BookingSettingsForm, SalonProfileForm } from "./settings-forms";
+import { BookingLink, BookingSettingsForm, RetentionForm, SalonProfileForm } from "./settings-forms";
 
 export const metadata: Metadata = { title: "Nastavitve" };
 
@@ -13,7 +13,7 @@ export default async function SettingsPage() {
   const [{ data: s }, { data: st }] = await Promise.all([
     supabase.from("salons").select("name, slug, address, phone, email").eq("id", salon.salonId).single(),
     supabase.from("salon_settings")
-      .select("min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before, booking_page_enabled, privacy_notice")
+      .select("min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before, booking_page_enabled, privacy_notice, retention_months")
       .eq("salon_id", salon.salonId).single(),
   ]);
   if (!s || !st) throw new Error("Napaka pri branju nastavitev.");
@@ -26,7 +26,7 @@ export default async function SettingsPage() {
       <Card>
         <CardTitle>Povezava za naročanje</CardTitle>
         <p className="mb-4 mt-1 text-sm text-ink-muted">
-          Pošljite jo strankam ali jo dodajte na Instagram, Facebook in Google. (Stran za naročanje je še v pripravi.)
+          Pošljite jo strankam ali jo dodajte na Instagram, Facebook in Google.
         </p>
         <BookingLink url={`${base}/book/${s.slug}`} />
       </Card>
@@ -52,6 +52,14 @@ export default async function SettingsPage() {
             privacyNotice: st.privacy_notice ?? "",
           }}
         />
+      </Card>
+
+      <Card>
+        <CardTitle className="mb-1">Hramba podatkov strank</CardTitle>
+        <p className="mb-4 text-sm text-ink-muted">
+          Po zakonu o varstvu osebnih podatkov hranite podatke le, dokler jih potrebujete. Posamezni stranki lahko podatke izvozite ali odstranite na njeni strani.
+        </p>
+        <RetentionForm disabled={!canManage(salon.role)} initial={st.retention_months} />
       </Card>
     </div>
   );

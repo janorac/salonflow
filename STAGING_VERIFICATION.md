@@ -86,6 +86,7 @@ Preverjeno:
 | S6 | Urnik salona A ne vpliva na salon B | SQL | verzija B nespremenjena, rezervacija B uspe ✅ |
 | S7 | Ponovitev (isti ključ) po spremembi urnika | SQL | vrne obstoječo rezervacijo ✅ |
 | – | Admin z zastarelim urnikom | SQL | SF412 brez nove stranke; izrecna rezervacija izven delovnega časa (`allowOutsideWorkingHours`) deluje ✅ |
+| – | Admin (frizer v aplikaciji) rezervira, medtem se dan zapre | **prava sočasnost:** POST `/api/admin/appointments` (nova stranka) med 8-sekundno transakcijo | čakal 5,2 s, strežnik po SF412 ponovno preveri → **422 `outside_working_hours`** (frizer mora izrecno potrditi), nova stranka ni nastala ✅ |
 | – | Vse poti spremembe urnika povečajo verzijo | SQL | tedenski urnik, urnik po dnevih, izjema dodana/odstranjena ✅ |
 
 **Brskalnik na Previewu** (`salonflow-git-staging-yani-ed6e.vercel.app`, vgrajen brskalnik):

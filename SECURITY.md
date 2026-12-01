@@ -57,15 +57,23 @@ Stanje: po Fazi 7 (2026-11-26). Dokument opisuje **dejansko implementirano** sta
 - spremembe tedenskega urnika;
 - premik/zamenjava storitve termina;
 - ročna sprememba cene ob zaključku obiska;
-- brisanje stranke.
+- brisanje stranke;
+- izvoz podatkov stranke (GDPR);
+- anonimizacija stranke (na zahtevo ali po politiki hrambe, z razlogom `request`/`retention`).
 
-Ni še: spremembe vlog (upravljanje članov ne obstaja), izvoz podatkov.
+Ni še: spremembe vlog (upravljanje članov ne obstaja).
 
 ## GDPR
 
 - Zbiramo le: ime, priimek, telefon, (neobvezno) e-pošto, opombe frizerja.
 - Privolitev za trženje je ločeno polje (`marketing_consent`, `marketing_consent_at`); javni obrazec zahteva potrditev obvestila o obdelavi (besedilo nastavljivo v Nastavitvah, sicer privzeto) in ponuja ločeno, neobvezno privolitev za trženje.
-- **Odprto:** izvoz podatkov stranke, anonimizacija strank z zgodovino, roki hrambe (predlog: 24 mesecev po zadnjem obisku; outbox 90 dni) – Faza 8.
+- **Pravica do dostopa / prenosljivosti:** na strani stranke »Varstvo podatkov (GDPR) → Izvozi podatke stranke« (JSON: podatki stranke, posebne nastavitve, vsi termini z obiski, poslana obvestila; brez notranjih žetonov). Le lastnik/vodja, zabeleženo v audit log. API: `GET /api/admin/customers/:id/export`.
+- **Pravica do izbrisa:** »Odstrani osebne podatke« (`admin_anonymize_customer`, lastnik/vodja, nepovratno). Odstrani ime, telefon, e-pošto, opombe, privolitev za trženje, posebne nastavitve, opombe k terminom in obiskom, žetone za odpoved, prejemnike in vsebino obvestil; neposlana obvestila prekliče. Ostanejo datumi, storitve, cene in trajanja (brez osebe) za statistiko. Zavrne se, če ima stranka prihodnji termin (najprej ga je treba odpovedati). Ista telefonska številka pozneje ustvari nov profil. `anonymized_at` lahko nastavi le funkcija (sprožilec).
+- **Roki hrambe** (`apply_data_retention`, dnevni cron `/api/cron/maintenance`, samo `service_role`):
+  - stranka brez termina v zadnjih *N* mesecih se anonimizira – *N* nastavi salon v Nastavitvah (12–120, privzeto **24**);
+  - prejemnik in vsebina obvestil se odstranita po **90 dneh**;
+  - audit log se hrani **36 mesecev**; zapisi omejevalnika 2 dni.
+- Roki so tehnična privzeta vrednost, ne pravni nasvet; salon kot upravljavec jih prilagodi svoji evidenci dejavnosti obdelave. Računovodski podatki (računi, davčna blagajna) niso v Salončiću.
 
 ## Odprta tveganja (pred produkcijo)
 

@@ -61,7 +61,9 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | POST | `/blocked-times` | vsi | `{ startAt, endAt, reason? }` → `overlappingAppointments` (opozorilo) |
 | DELETE | `/blocked-times/:id` | owner, manager | |
 
-`GET /analytics` je predviden v Fazi 8 (statistika) in še ne obstaja.
+| GET | `/analytics?period=month\|last-month\|30d\|quarter\|year` ali `?from=&to=` (≤ 366 dni) | owner, manager | `{ from, to, totals, days[], services[], customers[] }` (glej `lib/admin/analytics.ts`) |
+| GET | `/customers/:id/export` | owner, manager | GDPR izvoz – JSON prenos (`Content-Disposition: attachment`), audit |
+| POST | `/customers/:id/anonymize` | owner, manager | GDPR izbris: `{ anonymized: true }`; ponovitev `{ anonymized: false }`; 422 pri prihodnjem terminu |
 
 ### POST /appointments
 
@@ -110,6 +112,7 @@ Spletna stran `/book/[slug]` uporablja isto logiko prek Server Actions (`app/boo
 
 | Metoda | Pot | Avtentikacija | Opis |
 |---|---|---|---|
+| GET | `/api/cron/maintenance` | `Authorization: Bearer $CRON_SECRET` | Dnevno: politika hrambe (`apply_data_retention`). Odgovor samo števila. |
 | GET | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` (Vercel Cron to doda sam) | Obdela čakajoča obvestila (največ ~40 s). Odgovor: `{ data: { claimed, sent, alreadyAccepted, retry, failed, lost, channels, stoppedBy } }` brez osebnih podatkov. 401 brez/napačna skrivnost, 503 če `CRON_SECRET` ni nastavljen, 405 za druge metode. |
 
 Po uspešni rezervaciji, spremembi ali odpovedi (javni in admin API ter Server Actions) se worker zažene tudi takoj po odgovoru (`after()`); izid nima vpliva na odgovor API-ja. Podrobnosti: `NOTIFICATIONS.md`.

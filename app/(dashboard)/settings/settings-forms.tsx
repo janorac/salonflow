@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CheckboxRow, Select, Textarea } from "@/components/ui/controls";
 import { Field, Input } from "@/components/ui/form";
 import { TimeSelect } from "@/components/ui/time-select";
-import { addBlockedTime, addScheduleException, saveBookingSettings, saveSalonProfile } from "./actions";
+import { addBlockedTime, addScheduleException, saveBookingSettings, saveRetention, saveSalonProfile } from "./actions";
 
 export function BookingLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
@@ -111,6 +111,27 @@ export function BookingSettingsForm({ initial, disabled }: {
               <Textarea id="privacyNotice" name="privacyNotice" rows={3} defaultValue={v?.privacyNotice ?? initial.privacyNotice} />
             </Field>
           </>
+        );
+      }}
+    </ActionForm>
+  );
+}
+
+const RETENTION_OPTIONS = [[12, "1 leto"], [24, "2 leti (priporočeno)"], [36, "3 leta"], [60, "5 let"], [120, "10 let"]] as const;
+
+export function RetentionForm({ initial, disabled }: { initial: number; disabled: boolean }) {
+  return (
+    <ActionForm action={saveRetention} submitLabel="Shrani" disabled={disabled}>
+      {(s) => {
+        const v = s.values?.retentionMonths ?? String(initial);
+        return (
+          <Field label="Podatke stranke, ki ne pride več, odstrani po" htmlFor="retentionMonths" error={s.fieldErrors?.retentionMonths}
+            hint="Šteje se od zadnjega termina. Ime, telefon, e-pošta in opombe se samodejno odstranijo; datumi, storitve in cene ostanejo za statistiko.">
+            <Select key={`k-${v}`} id="retentionMonths" name="retentionMonths" defaultValue={v}>
+              {RETENTION_OPTIONS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+              {!RETENTION_OPTIONS.some(([m]) => m === initial) ? <option value={initial}>{initial} mesecev</option> : null}
+            </Select>
+          </Field>
         );
       }}
     </ActionForm>
