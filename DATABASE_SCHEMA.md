@@ -10,7 +10,8 @@ Migracije: `supabase/migrations/`
 7. `20261126000007_public_booking.sql` – žeton za odpoved le v javnem toku, `public_find_booking_by_key`, `public_booking_by_token`, `rate_limit_buckets` + `rate_limit_hit`, rezerviran slug `manage`
 6. `20261125000006_audit_fixes.sql` – popravki revizije: nespremenljiv `salon_id`/`id`, nova stranka + rezervacija v eni transakciji, replay ob `unique_violation`, vrstni red zaklepanja, končni avtomat statusov, idempotentna odpoved, audit brisanja strank
 9. `20261127000009_day_plan.sql` – `admin_save_day_plan(salon, days jsonb)`: urnik po dnevih vnaprej (zamenja izjeme za izbrane datume v eni transakciji)
-10. `20261201000010_schedule_version.sql` – `staff_members.schedule_version` (sprožilca na `working_hours` in `schedule_exceptions`), `scheduleVersion` v podatkih razpoložljivosti, `public_create_booking(…, p_schedule_version)` zavrne (SF409) termin, izračunan iz starejšega urnika
+10. `20261201000010_schedule_version.sql` – `staff_members.schedule_version` (sprožilca na `working_hours` in `schedule_exceptions`), `scheduleVersion` v podatkih razpoložljivosti, `public_create_booking(…, p_schedule_version)` zavrne (SF412) termin, izračunan iz starejšega urnika; enako `admin_create_appointment*` in `admin_update_appointment` (izvirniki preimenovani v `*_v1`, nedosegljivi za API vloge); povrnitev `supabase/rollback/20261201000010_schedule_version_down.sql`
+11. `20261201000011_safeupdate_fix.sql` – `admin_save_working_hours` in `admin_save_day_plan` praznita začasno tabelo s `truncate` (Supabase `pg-safeupdate` zavrne `DELETE` brez `WHERE`)
 
 Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabase vloge in `auth.uid()`).
 

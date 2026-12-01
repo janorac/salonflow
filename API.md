@@ -26,6 +26,7 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | 403 | `forbidden`, `no_salon`, `csrf` | Ni pravic |
 | 404 | `not_found` | Ne obstaja (ali pripada drugemu salonu) |
 | 409 | `slot_taken` | Termin se prekriva z rezervacijo ali blokado (predpreverjanje ali baza: 23P01 / SF409) |
+| 409 | `schedule_changed` | Admin: urnik se je spremenil med predpreverjanjem in zapisom (SF412), strežnik je enkrat samodejno ponovil – izberite termin znova. Javni API v tem primeru vrne `slot_taken` (stranka samo osveži termine) |
 | 409 | `duplicate` | Stranka s to telefonsko številko že obstaja |
 | 409 | `retry` | Sočasna sprememba (deadlock / serializacija) – zahtevo lahko varno ponovite |
 | 413 / 415 | `payload_too_large` / `unsupported_media_type` | Telo > 64 KB / ni JSON |

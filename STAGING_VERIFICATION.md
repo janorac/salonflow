@@ -52,9 +52,9 @@ Preverjeno:
 
 | Področje | Zakaj | Kako preveriti |
 |---|---|---|
-| **Dostava Realtime sporočil** | `realtime.messages` v novem projektu še nima dnevnih particij (ustvari jih storitev Realtime, ko teče). `realtime.send` napako po zasnovi pogoltne (`RAISE WARNING`), zato sporočilo ni bilo zapisano. Rezervacija ni bila ovirana (namerno). Particije ne more ustvariti nihče razen storitve Realtime (`permission denied for schema realtime`). | Po namestitvi aplikacije odpreti koledar v dveh brskalnikih (dva salona) in preveriti, da se koledar osveži ob rezervaciji. Do takrat koledar deluje z rezervnim osveževanjem vsako minuto. |
+| **Dostava Realtime sporočil** – *preverjeno 2026-12-01 v brskalniku, glej 4b* | `realtime.messages` v novem projektu še nima dnevnih particij (ustvari jih storitev Realtime, ko teče). `realtime.send` napako po zasnovi pogoltne (`RAISE WARNING`), zato sporočilo ni bilo zapisano. Rezervacija ni bila ovirana (namerno). Particije ne more ustvariti nihče razen storitve Realtime (`permission denied for schema realtime`). | Po namestitvi aplikacije odpreti koledar v dveh brskalnikih (dva salona) in preveriti, da se koledar osveži ob rezervaciji. Do takrat koledar deluje z rezervnim osveževanjem vsako minuto. |
 | Pravila dostopa do kanala | Preverjena neposredno prek `calendar_topic_allowed` (to funkcijo uporablja politika): član salona A → da; drug salon, ponarejen ali napačen kanal → ne; `anon` → ni pravice. | (opravljeno) |
-| Sočasnost (dvojne rezervacije, več workerjev) | Orodje izvaja poizvedbe zaporedno v eni povezavi; brez gesla baze ni mogoče odpreti več povezav. | Logika je enaka kot lokalno (PG16, `concurrency.sh`: 10 → 1 rezervacija, 4 workerji → vsako sporočilo enkrat). Na stagingu lahko `concurrency.sh` poženete s povezavnim nizom baze. |
+| Sočasnost (dvojne rezervacije, več workerjev) – *rezervacije preverjene 2026-12-01 s hkratnimi zahtevami iz brskalnika, glej 4b; več workerjev še ne* | Orodje izvaja poizvedbe zaporedno v eni povezavi; brez gesla baze ni mogoče odpreti več povezav. | Logika je enaka kot lokalno (PG16, `concurrency.sh`: 10 → 1 rezervacija, 4 workerji → vsako sporočilo enkrat). Na stagingu lahko `concurrency.sh` poženete s povezavnim nizom baze. |
 | Supabase Auth (registracija, prijava, piškotki) | Zahteva tekočo aplikacijo s publishable ključem. | Ročni preizkus po namestitvi na Vercel (preview). |
 | HTTP API, javna stran, cron | Zahteva namestitev aplikacije. | Vercel preview + `SUPABASE_SECRET_KEY` v okoljskih spremenljivkah. |
 | Infobip / Resend | Ni poverilnic. | Preizkusni SMS/e-pošta (glej `NOTIFICATIONS.md`). |
@@ -65,12 +65,39 @@ Preverjeno:
 - Pravice: `anon` brez izvajanja, `authenticated` da (preverjanje vloge owner/manager v funkciji), `SECURITY DEFINER` s `search_path=""`.
 - `tests/staging/verify_day_plan.sql` (ena transakcija, razveljavljena): **29 ok, 0 FAIL** – teden v enem klicu (deljen dan, prost dan z razlogom, redni dnevi), opozorilo za 2 obstoječa termina izven novega urnika, termini nespremenjeni in brez obvestil o odpovedi, redni tedenski urnik nespremenjen, audit, javni podatki vsebujejo nove intervale brez zasebnega razloga/imen/telefona, vrnitev na redni urnik, današnji dan dovoljen, pretekli dan zaklenjen, > 1 leto, podvojen datum, prekrivanje, konec ≤ začetek, > 6 intervalov, neveljaven način/čas, > 31 dni, atomičnost (veljaven + neveljaven dan → nič shranjeno), salon B ne more brati/spreminjati/shranjevati urnika salona A, zaposleni (employee) ne more shranjevati, `anon` 42501. Po preizkusu v bazi ni testnih podatkov.
 - Preview: `SUPABASE_SECRET_KEY` (deljena spremenljivka, povezana s projektom) in `CRON_SECRET` delujeta – javni API vrne storitve (200), cron brez gesla 401.
-- **Najdena težava sočasnosti:** rezervacija, izračunana iz starega urnika, je lahko uspela po zaprtju dneva (baza ni preverjala delovnega časa). Popravek: migracija 10 (`schedule_version`), lokalno testirana (SQL + pravi test z dvema povezavama). **Na stagingu še ni izvedena – čaka odobritev.**
-- Ni preverjeno v brskalniku na Previewu (prijava, zaslon »Urnik po dnevih«): čaka nastavitev Supabase Auth URL in dovoljenih domen za moje okolje.
+- **Najdena težava sočasnosti:** rezervacija, izračunana iz starega urnika, je lahko uspela po zaprtju dneva (baza ni preverjala delovnega časa). Popravek: migracija 10 (`schedule_version`) – glej 4b.
+
+## 4b. Migraciji 10 in 11 ter preizkus na Previewu (2026-12-01)
+
+**Migracija 10 (`schedule_version`)** – izvedena po odobritvi. Pred/po: kontrolne vsote vseh rezervacij, strank, urnikov in obvestil enake; pravice: `*_v1` nedosegljive za `anon`/`authenticated` (javna tudi za `service_role`), ovoji kot prej. Povrnitev: `supabase/rollback/20261201000010_schedule_version_down.sql` (lokalno preizkušena).
+
+**Migracija 11 (`safeupdate_fix`)** – Supabase za seje PostgREST naloži `pg-safeupdate`, ki zavrne `DELETE` brez `WHERE` (21000). Zato sta shranjevanje tedenskega delovnega časa (od migracije 3) in urnika po dnevih na Previewu vračala »Prišlo je do napake«, lokalno in v SQL urejevalniku pa sta delovala. Popravek: `truncate` začasne tabele; vsebina funkcij sicer enaka. Nov test `tests/unit/migrations-lint.test.ts` zavrne `DELETE`/`UPDATE` brez `WHERE` v migracijah.
+
+**Scenariji sočasnosti na stagingu**
+
+| # | Scenarij | Izvedba | Rezultat |
+|---|---|---|---|
+| S1 | Stranka izbere termin, dan se medtem zapre | SQL (zaporedno) | SF412, brez rezervacije in stranke ✅ |
+| S2 | Delovni čas se spremeni med rezervacijo | SQL (zaporedno) | SF412 ✅ |
+| S3 | Dve stranki hkrati za isti termin | **brskalnik, 2 hkratna POST** (0,90 s / 0,95 s) | 201 + 409 `slot_taken` (`23P01` v dnevniku), 1 rezervacija ✅ |
+| S4 | Sprememba urnika hkrati s potrditvijo rezervacije | **prava sočasnost:** transakcija zapre petek in drži zaklep 8 s; POST iz brskalnika poslan 4 s po začetku | POST je čakal 5,1 s, zavrnjen s **SF412 ob 20:21:51,917 = trenutek potrditve spremembe**; brez rezervacije in stranke ✅ |
+| S4b | Najprej rezervacija, nato zaprtje dneva | SQL | rezervacija ostane potrjena, opozorilo »1 termin izven delovnega časa«, 0 odpovedi ✅ |
+| S5 | Osveženi termini po zavrnitvi | Preview GET | zaprt dan brez terminov, zasedeni termini izginejo (32 → 25), brez `scheduleVersion`/imen v odgovoru ✅ |
+| S6 | Urnik salona A ne vpliva na salon B | SQL | verzija B nespremenjena, rezervacija B uspe ✅ |
+| S7 | Ponovitev (isti ključ) po spremembi urnika | SQL | vrne obstoječo rezervacijo ✅ |
+| – | Admin z zastarelim urnikom | SQL | SF412 brez nove stranke; izrecna rezervacija izven delovnega časa (`allowOutsideWorkingHours`) deluje ✅ |
+| – | Vse poti spremembe urnika povečajo verzijo | SQL | tedenski urnik, urnik po dnevih, izjema dodana/odstranjena ✅ |
+
+**Brskalnik na Previewu** (`salonflow-git-staging-yani-ed6e.vercel.app`, vgrajen brskalnik):
+- frizer: registracija (brez potrditve e-pošte – le staging), onboarding, storitev, urnik po dnevih (deljen dan 08–12 + 14–19, »Ne delam – Dopust«, kopiranje na naslednji dan, zaklenjen pretekli dan, skupaj ur) → **shranjeno, potrditev »Urnik je shranjen.«**;
+- stranka (telefon 375×812): izbira storitve, prikaz le trajanja (30 min, brez varnostnega časa), dnevi po načrtu (pon. 08:00–11:15 in 14:00–18:15, tor.–čet. zaprto), obrazec zavrne oddajo brez soglasja o obdelavi podatkov, rezervacija → stran »Rezervacija je potrjena« z možnostjo odpovedi; v bazi 30 + 5 min, 18,00 €, vir `online`, normaliziran telefon, SMS potrditev + opomnik v outboxu;
+- koledar (tablica 768×1024): odmor 12–14 osenčen, kartica s šrafiranim varnostnim časom, **Realtime »V živo« – nova rezervacija iz drugega zavihka se prikaže brez osvežitve** (s tem je točka 45/46 iz poglavja 3 preverjena v praksi).
+
+Testna SMS obvestila (lažne številke) so bila ročno preklicana (`cancelled`).
 
 ## 5. Naslednji koraki
 
-1. Vercel preview z `NEXT_PUBLIC_SUPABASE_URL=https://anctwjaccgcwhprmwgww.supabase.co`, publishable ključem in `SUPABASE_SECRET_KEY` (vnese uporabnik v Vercel).
-2. Ročni preizkus prijave, onboardinga, koledarja z Realtime (2 napravi, 2 salona), javnega naročanja.
-3. Dodati indekse za tuje ključe (Advisor).
-4. Infobip/Resend preizkus.
+1. ~~Vercel preview~~, ~~prijava, onboarding, koledar z Realtime, javno naročanje~~ – opravljeno (4b).
+2. Dodati indekse za tuje ključe (Advisor).
+3. E-pošta kot privzeti kanal, SMS izbirno po salonu (sklop 3); Resend preizkus.
+4. Pred pilotom: ponovno vklopiti »Confirm email« + lasten SMTP, ločen pilotni projekt, pobrisati testne salone na stagingu.
