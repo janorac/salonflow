@@ -95,3 +95,21 @@ if [ "$TOTAL" = "40" ] && [ "$UNIQUE" = "40" ] && [ "$ATTEMPTS" = "1" ]; then
 else
   echo "FAILED: parallel outbox claim total=$TOTAL unique=$UNIQUE max_attempts=$ATTEMPTS"; exit 1
 fi
+
+# Schedule change racing a public booking: the customer computed the slot with version V,
+# the hairdresser closes the day in an open transaction; the booking must wait for the
+# per-staff lock and then be refused (SF409) - never booked on the closed day.
+DAY=$($PSQL -c "select ((now() at time zone 'Europe/Ljubljana')::date + 30)::text")
+SLOT=$($PSQL -c "select (('$DAY'::date + time '10:00') at time zone 'Europe/Ljubljana')")
+VER=$($PSQL -c "select schedule_version from public.staff_members where salon_id = '$SALON' and is_active")
+$PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001'; select public.admin_save_day_plan('$SALON', jsonb_build_array(jsonb_build_object('date', '$DAY', 'mode', 'closed'))); select pg_sleep(1.5); commit;" >/dev/null 2>&1 &
+sleep 0.4
+RES=$($PSQL -c "set role service_role; select public.public_create_booking('salon-marko', '$SERVICE', '$SLOT', 'Tekma', 'U', '1', '+38641777001', null, null, false, 'pub:race-sv', $VER)->>'id';" 2>&1)
+wait
+BOOKED=$($PSQL -c "select count(*) from public.appointments where idempotency_key = 'pub:race-sv'")
+CLOSED=$($PSQL -c "select count(*) from public.schedule_exceptions where salon_id = '$SALON' and exception_date = '$DAY' and is_closed")
+if [ "$BOOKED" = "0" ] && [ "$CLOSED" = "1" ] && echo "$RES" | grep -q "Urnik se je vmes spremenil"; then
+  echo "ok - booking racing a schedule change waits for the lock and is refused (SF412)"
+else
+  echo "FAILED: schedule race -> booked=$BOOKED closed=$CLOSED result=$RES"; exit 1
+fi

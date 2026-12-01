@@ -56,7 +56,7 @@ async function precheck(
     excludeAppointmentId?: string;
     block?: { durationMinutes: number; bufferMinutes: number };
   },
-): Promise<ServiceResult<null>> {
+): Promise<ServiceResult<{ scheduleVersion: number | null }>> {
   const start = Date.parse(args.startAt);
   const { data, error } = await ctx.supabase.rpc("admin_availability_data", {
     p_salon_id: ctx.salonId,
@@ -71,8 +71,14 @@ async function precheck(
   const check = checkManualSlot(availability, args.startAt, args.block ?? availability);
   if (check.conflict) return failure(ERRORS.conflict());
   if (!check.withinWorkingHours && !args.allowOutsideWorkingHours) return failure(ERRORS.outsideHours());
-  return success(null);
+  // The DB re-checks this version under the staff lock. Only needed when the hairdresser did NOT
+  // explicitly accept "outside working hours": then the current hours must still allow the slot.
+  return success({ scheduleVersion: args.allowOutsideWorkingHours ? null : (availability.scheduleVersion ?? null) });
 }
+
+/** SF412: the schedule changed between the pre-check and the insert -> check again once. */
+const SCHEDULE_ATTEMPTS = 2;
+const isScheduleChanged = (e: { code?: string } | null) => e?.code === "SF412";
 
 export async function getAppointment(ctx: AdminContext, id: string): Promise<ServiceResult<AppointmentDetail>> {
   if (!isUuid(id)) return failure(ERRORS.notFound("Termin ne obstaja."));
@@ -103,50 +109,55 @@ export async function createAppointment(ctx: AdminContext, input: unknown): Prom
 
   // 2. Same availability rules as everywhere else.
   const startAt = new Date(d.startAt).toISOString(); // normalized UTC
-  const pre = await precheck(ctx, {
-    serviceId: d.serviceId,
-    customerId: d.customerId ?? null,
-    startAt,
-    allowOutsideWorkingHours: d.allowOutsideWorkingHours,
-  });
-  if (!pre.ok) {
-    // A concurrent request with the same key may have committed in the
-    // meantime – its booking now occupies the slot. Answer with the replay.
-    const replay = await findReplay(ctx, d.idempotencyKey);
-    if (replay) return replay;
-    return pre;
-  }
+  let rpc: { data: unknown; error: { code?: string; message?: string } | null } = { data: null, error: null };
+  for (let attempt = 1; attempt <= SCHEDULE_ATTEMPTS; attempt++) {
+    const pre = await precheck(ctx, {
+      serviceId: d.serviceId,
+      customerId: d.customerId ?? null,
+      startAt,
+      allowOutsideWorkingHours: d.allowOutsideWorkingHours,
+    });
+    if (!pre.ok) {
+      // A concurrent request with the same key may have committed in the
+      // meantime – its booking now occupies the slot. Answer with the replay.
+      const replay = await findReplay(ctx, d.idempotencyKey);
+      if (replay) return replay;
+      return pre;
+    }
 
-  // 3. Transactional insert; the DB re-checks overlaps atomically (23P01/SF409 -> 409).
-  //    A new customer is created in the SAME transaction (no orphaned customers on failure).
-  let rpc: { data: unknown; error: { code?: string; message?: string } | null };
-  if (d.newCustomer) {
-    const c = d.newCustomer;
-    rpc = await ctx.supabase.rpc("admin_create_appointment_new_customer", {
-      p_salon_id: ctx.salonId,
-      p_service_id: d.serviceId,
-      p_start_at: startAt,
-      p_first_name: c.firstName,
-      p_last_name: c.lastName ?? "",
-      p_phone: c.phone || null,
-      p_phone_normalized: c.phone ? normalizePhone(c.phone) : null,
-      p_email: c.email ?? null,
-      p_source: d.source,
-      p_note: d.note || null,
-      p_idempotency_key: d.idempotencyKey,
-      p_notify: d.notify,
-    });
-  } else {
-    rpc = await ctx.supabase.rpc("admin_create_appointment", {
-      p_salon_id: ctx.salonId,
-      p_service_id: d.serviceId,
-      p_customer_id: d.customerId,
-      p_start_at: startAt,
-      p_source: d.source,
-      p_note: d.note || null,
-      p_idempotency_key: d.idempotencyKey,
-      p_notify: d.notify,
-    });
+    // 3. Transactional insert; the DB re-checks overlaps atomically (23P01/SF409 -> 409).
+    //    A new customer is created in the SAME transaction (no orphaned customers on failure).
+    if (d.newCustomer) {
+      const c = d.newCustomer;
+      rpc = await ctx.supabase.rpc("admin_create_appointment_new_customer", {
+        p_salon_id: ctx.salonId,
+        p_service_id: d.serviceId,
+        p_start_at: startAt,
+        p_first_name: c.firstName,
+        p_last_name: c.lastName ?? "",
+        p_phone: c.phone || null,
+        p_phone_normalized: c.phone ? normalizePhone(c.phone) : null,
+        p_email: c.email ?? null,
+        p_source: d.source,
+        p_note: d.note || null,
+        p_idempotency_key: d.idempotencyKey,
+        p_notify: d.notify,
+        p_schedule_version: pre.data.scheduleVersion,
+      });
+    } else {
+      rpc = await ctx.supabase.rpc("admin_create_appointment", {
+        p_salon_id: ctx.salonId,
+        p_service_id: d.serviceId,
+        p_customer_id: d.customerId,
+        p_start_at: startAt,
+        p_source: d.source,
+        p_note: d.note || null,
+        p_idempotency_key: d.idempotencyKey,
+        p_notify: d.notify,
+        p_schedule_version: pre.data.scheduleVersion,
+      });
+    }
+    if (!isScheduleChanged(rpc.error)) break;
   }
   if (rpc.error) return failure(fromDbError(rpc.error));
   const r = rpc.data as { id: string; startAt: string; idempotentReplay?: boolean; customerId?: string };
@@ -172,26 +183,33 @@ export async function updateAppointment(ctx: AdminContext, id: string, input: un
   const serviceChanged = serviceId !== a.service.id;
   const timeChanged = Date.parse(startAt) !== Date.parse(a.startAt);
 
-  if (serviceChanged || timeChanged) {
-    const pre = await precheck(ctx, {
-      serviceId,
-      customerId: a.customer.id,
-      startAt,
-      allowOutsideWorkingHours: d.allowOutsideWorkingHours,
-      excludeAppointmentId: a.id,
-      block: serviceChanged ? undefined : { durationMinutes: a.durationMinutes, bufferMinutes: a.bufferMinutes },
-    });
-    if (!pre.ok) return pre;
-  }
+  let error: { code?: string; message?: string } | null = null;
+  for (let attempt = 1; attempt <= SCHEDULE_ATTEMPTS; attempt++) {
+    let scheduleVersion: number | null = null;
+    if (serviceChanged || timeChanged) {
+      const pre = await precheck(ctx, {
+        serviceId,
+        customerId: a.customer.id,
+        startAt,
+        allowOutsideWorkingHours: d.allowOutsideWorkingHours,
+        excludeAppointmentId: a.id,
+        block: serviceChanged ? undefined : { durationMinutes: a.durationMinutes, bufferMinutes: a.bufferMinutes },
+      });
+      if (!pre.ok) return pre;
+      scheduleVersion = pre.data.scheduleVersion;
+    }
 
-  const { error } = await ctx.supabase.rpc("admin_update_appointment", {
-    p_appointment_id: a.id,
-    p_start_at: startAt,
-    p_service_id: serviceId,
-    p_note: d.note ?? "",
-    p_update_note: d.note !== undefined,
-    p_notify: d.notify,
-  });
+    ({ error } = await ctx.supabase.rpc("admin_update_appointment", {
+      p_appointment_id: a.id,
+      p_start_at: startAt,
+      p_service_id: serviceId,
+      p_note: d.note ?? "",
+      p_update_note: d.note !== undefined,
+      p_notify: d.notify,
+      p_schedule_version: scheduleVersion,
+    }));
+    if (!isScheduleChanged(error)) break;
+  }
   if (error) return failure(fromDbError(error));
   return getAppointment(ctx, a.id);
 }

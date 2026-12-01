@@ -261,10 +261,13 @@ export async function createPublicBooking(
     p_note: d.note || null,
     p_marketing_consent: d.marketingConsent,
     p_idempotency_key: key,
+    // the schedule snapshot this slot was checked against; the DB refuses (SF409) if it changed since
+    p_schedule_version: loaded.data.scheduleVersion ?? null,
   });
   if (error) {
     const e = fromDbError(error);
     // 23P01/SF409 (taken meanwhile) and SF422 (notice/advance window passed meanwhile)
+    // ... and SF412 (the schedule changed after the customer saw the slots): fresh slots are shown
     if (e.status === 409 || error.code === "SF422") return failure({ ...ERRORS.conflict(), message: MESSAGES_PUBLIC.slotTaken });
     return failure(e);
   }
