@@ -28,7 +28,7 @@ export function BookingForm({
 
   if (state.confirmed) {
     return (
-      <div className="rounded-2xl bg-accent-soft p-5 text-center" role="status">
+      <div className="rounded-card bg-accent-soft p-5 text-center" role="status">
         <CheckCircle2 className="mx-auto mb-2 size-8 text-accent" aria-hidden />
         <p className="text-lg font-semibold">Rezervacija je že potrjena.</p>
         <p className="mt-1 text-sm text-ink-muted">Povezavo za odpoved boste prejeli v potrditvenem sporočilu.</p>
@@ -68,7 +68,7 @@ export function BookingForm({
         <Textarea id="note" name="note" rows={2} defaultValue={v.note} />
       </Field>
 
-      <div className="rounded-xl bg-canvas p-4 text-sm text-ink-muted">{privacyNotice}</div>
+      <div className="rounded-control bg-canvas p-4 text-sm text-ink-muted">{privacyNotice}</div>
       <label className="flex cursor-pointer items-start gap-3">
         <input type="checkbox" name="privacyAccepted" defaultChecked={v.privacyAccepted === "on"}
           aria-invalid={!!fe.privacyAccepted} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />

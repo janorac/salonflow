@@ -48,7 +48,7 @@ export function ScheduleEditor({ initial, disabled }: { initial: DaySchedule[]; 
           <section
             key={day.weekday}
             aria-label={name}
-            className={cn("rounded-[var(--radius-card)] border bg-surface p-4 sm:p-5", error ? "border-danger" : "border-line")}
+            className={cn("rounded-card border bg-surface p-4 sm:p-5", error ? "border-danger" : "border-line")}
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex min-h-11 cursor-pointer items-center gap-3">
@@ -124,7 +124,7 @@ export function ScheduleEditor({ initial, disabled }: { initial: DaySchedule[]; 
       })}
 
       {!disabled ? (
-        <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-line bg-surface/95 p-4 backdrop-blur lg:bottom-4">
+        <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface/95 p-4 backdrop-blur lg:bottom-4">
           <Button size="lg" onClick={save} disabled={pending || !dirty}>
             {pending ? <><Loader2 className="animate-spin" aria-hidden /> Shranjujem …</> : "Shrani delovni čas"}
           </Button>

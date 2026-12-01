@@ -45,7 +45,7 @@ function ServiceSelect({ services, defaultValue, error }: { services: ServiceOpt
 function OutsideHoursConfirm({ state }: { state: BookingFormState }) {
   if (!state.needsConfirm) return null;
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#d9a400] bg-warning-soft p-4">
+    <label className="flex cursor-pointer items-start gap-3 rounded-control border border-warning bg-warning-soft p-4">
       <input type="checkbox" name="allowOutside" className="mt-0.5 size-5 accent-[var(--color-accent)]" />
       <span className="text-sm font-medium">Da, rezerviraj izven delovnega časa</span>
     </label>
@@ -88,7 +88,7 @@ function CustomerPicker({
 
       {mode === "existing" ? (
         selected ? (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-accent bg-accent-soft/60 px-4 py-3">
+          <div className="flex items-center justify-between gap-3 rounded-control border border-accent bg-accent-soft/60 px-4 py-3">
             <span>
               <span className="block font-medium">{selected.name}</span>
               {selected.phone ? <span className="block text-sm text-ink-muted">{selected.phone}</span> : null}
@@ -113,7 +113,7 @@ function CustomerPicker({
               />
             </div>
             {query.trim().length >= 2 ? (
-              <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-xl border border-line" aria-busy={searching}>
+              <ul className="max-h-60 divide-y divide-line overflow-y-auto rounded-control border border-line" aria-busy={searching}>
                 {results.map((c) => (
                   <li key={c.id}>
                     <button type="button" onClick={() => setSelected(c)} className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-canvas">
@@ -194,7 +194,7 @@ export function NewAppointmentForm({
         <legend className="mb-1.5 text-sm font-medium">Kako se je naročila</legend>
         <div className="grid grid-cols-2 gap-2">
           {([["manual", "Osebno"], ["phone", "Po telefonu"]] as const).map(([val, label]) => (
-            <label key={val} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
+            <label key={val} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
               <input type="radio" name="source" value={val} defaultChecked={(v.source ?? "manual") === val} className="size-5 accent-[var(--color-accent)]" />
               <span className="text-sm font-medium">{label}</span>
             </label>
@@ -299,7 +299,7 @@ export function CancelForm({ id, hasContact }: { id: string; hasContact: boolean
     );
   }
   return (
-    <form action={action} className={cn("space-y-3 rounded-xl border border-danger/40 bg-danger-soft/40 p-4")}>
+    <form action={action} className={cn("space-y-3 rounded-control border border-danger/40 bg-danger-soft/40 p-4")}>
       <input type="hidden" name="id" value={id} />
       <p className="font-medium">Res odpovem ta termin?</p>
       {hasContact ? (

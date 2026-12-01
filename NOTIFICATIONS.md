@@ -1,4 +1,4 @@
-# SalonFlow – obvestila (Faza 7)
+# Salončić – obvestila (Faza 7)
 
 Stanje: 2026-11-26. Opisuje dejansko implementacijo (`lib/notifications`, `app/api/cron/notifications`, migracija `20261126000008_notifications.sql`).
 

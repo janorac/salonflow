@@ -16,7 +16,7 @@ export function SettingsTabs() {
 
 export function SettingsTabsList({ pathname }: { pathname: string }) {
   return (
-    <nav aria-label="Nastavitve" className="mb-6 flex gap-1 overflow-x-auto rounded-xl bg-surface p-1 ring-1 ring-line">
+    <nav aria-label="Nastavitve" className="mb-6 flex gap-1 overflow-x-auto rounded-control bg-surface p-1 ring-1 ring-line">
       {TABS.map((t) => (
         <Link
           key={t.href}

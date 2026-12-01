@@ -90,7 +90,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="mr-2 text-3xl font-semibold tracking-tight">Koledar</h1>
-          <div className="flex items-center rounded-xl border border-line bg-surface">
+          <div className="flex items-center rounded-control border border-line bg-surface">
             <Link href={calendarHref({ view: p.view, date: shiftDate(p.view, p.date, -1) })} scroll={false}
               aria-label={p.view === "day" ? "Prejšnji dan" : "Prejšnji teden"} className="flex size-12 items-center justify-center rounded-l-xl hover:bg-canvas">
               <ChevronLeft className="size-5" aria-hidden />
@@ -103,7 +103,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
               <ChevronRight className="size-5" aria-hidden />
             </Link>
           </div>
-          <div className="flex rounded-xl border border-line bg-surface p-1" role="group" aria-label="Pogled">
+          <div className="flex rounded-control border border-line bg-surface p-1" role="group" aria-label="Pogled">
             {(["day", "week"] as const).map((v) => (
               <Link key={v} href={calendarHref({ view: v, date: p.date })} scroll={false} aria-current={p.view === v ? "page" : undefined}
                 className={cn("flex h-10 items-center rounded-lg px-4 text-sm font-medium", p.view === v ? "bg-accent-soft text-accent" : "text-ink-muted hover:text-ink")}>
@@ -149,7 +149,7 @@ function Legend() {
       <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm border border-accent/40 bg-accent-soft" aria-hidden />Storitev</li>
       <li className="flex items-center gap-2"><span className="buffer-hatch inline-block h-3 w-5 rounded-sm border border-line text-accent" aria-hidden />Varnostni čas</li>
       <li className="flex items-center gap-2"><span className="blocked-hatch inline-block h-3 w-5 rounded-sm border border-line" aria-hidden />Blokirano / odsotnost</li>
-      <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm bg-[#f1efea]" aria-hidden />Izven delovnega časa</li>
+      <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm bg-outside" aria-hidden />Izven delovnega časa</li>
     </ul>
   );
 }

@@ -1,4 +1,4 @@
-# SalonFlow – API (admin in javni)
+# Salončić – API (admin in javni)
 
 Osnova: `/api/admin`. Vsi odgovori so JSON z glavo `Cache-Control: no-store`.
 

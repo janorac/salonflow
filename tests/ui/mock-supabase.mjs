@@ -44,7 +44,7 @@ const appointments = [
 const tables = {
   salon_memberships: [{ role: ROLE, salon: { id: SALON, name: "Frizerstvo Marko", slug: "frizerstvo-marko", timezone: "Europe/Ljubljana" } }],
   salons: [{ id: SALON, name: "Frizerstvo Marko", slug: "frizerstvo-marko", address: "Slovenska 1, Ljubljana", phone: "01 234 56 78", email: "info@marko.si" }],
-  salon_settings: [{ min_notice_minutes: 60, max_advance_days: 60, slot_interval_minutes: 15, reminder_hours_before: 24, booking_page_enabled: true, privacy_notice: null }],
+  salon_settings: [{ min_notice_minutes: 60, max_advance_days: 60, slot_interval_minutes: 15, reminder_hours_before: 24, booking_page_enabled: true, privacy_notice: null, retention_months: 24 }],
   services,
   customers,
   appointments,

@@ -1,4 +1,4 @@
-# SalonFlow – preverjanje na Supabase staging (Faza 8, korak 1)
+# Salončić – preverjanje na Supabase staging (Faza 8, korak 1)
 
 Datum: 2026-11-26. Projekt: `salonflow-staging` (ref `anctwjaccgcwhprmwgww`), organizacija Račun.Ai, regija `eu-central-1` (Frankfurt), PostgreSQL 17.12. Projekt je bil ustvarjen nov in prazen; strošek ob ustvarjanju 0 € (brez potrditvenega obrazca za strošek).
 

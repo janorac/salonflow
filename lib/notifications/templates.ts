@@ -1,3 +1,4 @@
+import { BRAND, FONT_STACK } from "@/lib/design/tokens";
 import type { EmailMessage, NotificationPayload, OutboxRow, SmsMessage, TemplateKey } from "./types";
 
 const DEFAULT_TZ = "Europe/Ljubljana";
@@ -136,17 +137,17 @@ export function renderEmail(template: TemplateKey, payload: NotificationPayload,
   const e = escapeHtml;
   const html = `<!doctype html>
 <html lang="sl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1c1c1a">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:24px">
+<body style="margin:0;padding:24px;background:${BRAND.canvas};font-family:${FONT_STACK.replace(/"/g, "'")};color:${BRAND.ink}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:${BRAND.surface};border-radius:16px;border:1px solid ${BRAND.line};padding:24px">
 <tr><td>
 <p style="margin:0 0 12px;font-size:16px">${e(greeting)}</p>
 <p style="margin:0 0 16px;font-size:16px">${e(intro[template])}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:15px;margin:0 0 16px">
-${rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#6b6b66">${e(k)}</td><td style="padding:4px 0;font-weight:600">${e(v)}</td></tr>`).join("\n")}
+${rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:${BRAND.inkMuted}">${e(k)}</td><td style="padding:4px 0;font-weight:600">${e(v)}</td></tr>`).join("\n")}
 </table>
 ${footerText ? `<p style="margin:0 0 12px;font-size:15px">${e(footerText)}</p>` : ""}
-${p.link && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;background:#1f5f4a;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Ogled ali odpoved termina</a></p>` : ""}
-<p style="margin:16px 0 0;font-size:14px;color:#6b6b66">${e(p.salon)}</p>
+${p.link && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;background:${BRAND.accent};color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Ogled ali odpoved termina</a></p>` : ""}
+<p style="margin:16px 0 0;font-size:14px;color:${BRAND.inkMuted}">${e(p.salon)}</p>
 </td></tr></table>
 </body></html>`;
   return { subject, text, html };

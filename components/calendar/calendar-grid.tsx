@@ -52,7 +52,7 @@ export function CalendarGrid({
   const date = days[0];
 
   return (
-    <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface">
+    <div className="overflow-x-auto rounded-card border border-line bg-surface">
       <div
         className="grid min-w-full"
         style={{ gridTemplateColumns: `3.5rem repeat(${days.length}, minmax(${view === "week" ? "7.5rem" : "12rem"}, 1fr))` }}
@@ -112,7 +112,7 @@ export function CalendarGrid({
                   data-slot={c.state}
                   className={cn(
                     "group absolute inset-x-0 flex items-center justify-center",
-                    c.state === "outside" ? "bg-[#f1efea]/80 hover:bg-[#e8e5de]" : "hover:bg-accent-soft/70",
+                    c.state === "outside" ? "bg-outside/80 hover:bg-line" : "hover:bg-accent-soft/70",
                   )}
                   style={{ top: `${c.top}%`, height: `${c.height}%` }}
                 >

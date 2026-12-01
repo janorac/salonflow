@@ -1,4 +1,4 @@
-# SalonFlow – podatkovni model
+# Salončić – podatkovni model
 
 Migracije: `supabase/migrations/`
 1. `20261125000001_core_schema.sql` – tipi, tabele, omejitve, indeksi

@@ -5,7 +5,7 @@ import { formatTime, STATUS_LABELS } from "@/lib/utils/format";
 
 export const STATUS_STYLES: Record<CalendarAppointment["status"], { card: string; dot: string }> = {
   confirmed: { card: "border-accent/40 bg-accent-soft text-ink", dot: "bg-accent" },
-  in_progress: { card: "border-[#d9a400] bg-warning-soft text-ink", dot: "bg-[#d9a400]" },
+  in_progress: { card: "border-warning bg-warning-soft text-ink", dot: "bg-warning" },
   completed: { card: "border-line bg-surface text-ink-muted", dot: "bg-ink-muted" },
   cancelled: { card: "border-dashed border-line bg-surface text-ink-muted line-through", dot: "bg-line" },
   no_show: { card: "border-danger/40 bg-danger-soft text-danger", dot: "bg-danger" },

@@ -12,7 +12,7 @@ export function LoginForm() {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 rounded-xl bg-canvas p-1" role="tablist" aria-label="Prijava ali registracija">
+      <div className="grid grid-cols-2 rounded-control bg-canvas p-1" role="tablist" aria-label="Prijava ali registracija">
         {(["signin", "signup"] as const).map((m) => (
           <button
             key={m}

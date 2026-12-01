@@ -1,4 +1,4 @@
-# SalonFlow – varnost
+# Salončić – varnost
 
 Stanje: po Fazi 7 (2026-11-26). Dokument opisuje **dejansko implementirano** stanje; kar še ni narejeno, je označeno kot odprto.
 

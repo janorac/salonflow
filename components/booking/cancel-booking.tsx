@@ -19,7 +19,7 @@ export function CancelBooking({ token }: { token: string }) {
     );
   }
   return (
-    <form action={action} className="space-y-3 rounded-2xl border border-danger/40 bg-danger-soft/40 p-4">
+    <form action={action} className="space-y-3 rounded-card border border-danger/40 bg-danger-soft/40 p-4">
       <p className="font-medium">Res želite odpovedati ta termin?</p>
       <FormMessage>{state.error}</FormMessage>
       <div className="grid grid-cols-2 gap-2">

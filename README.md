@@ -1,4 +1,4 @@
-# SalonFlow
+# Salončić
 
 Preprost sistem za naročanje in urnik frizerskih salonov (SaaS). Next.js 16 + Supabase.
 

@@ -15,10 +15,10 @@ const SOURCE_LABELS = { online: "Spletno naročanje", manual: "Osebno", phone: "
 
 export function PanelShell({ title, closeHref, children }: { title: string; closeHref: string; children: React.ReactNode }) {
   return (
-    <aside aria-label={title} className="rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:sticky lg:top-4" data-testid="calendar-panel">
+    <aside aria-label={title} className="rounded-card border border-line bg-surface p-5 lg:sticky lg:top-4" data-testid="calendar-panel">
       <div className="mb-4 flex items-start justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <Link href={closeHref} scroll={false} aria-label="Zapri" className="-m-2 flex size-11 items-center justify-center rounded-xl text-ink-muted hover:bg-canvas hover:text-ink">
+        <Link href={closeHref} scroll={false} aria-label="Zapri" className="-m-2 flex size-11 items-center justify-center rounded-control text-ink-muted hover:bg-canvas hover:text-ink">
           <X className="size-5" aria-hidden />
         </Link>
       </div>
@@ -126,7 +126,7 @@ export function AppointmentPanel({
             </div>
           ) : null}
 
-          <details className="rounded-xl border border-line" open={a.status === "in_progress"}>
+          <details className="rounded-control border border-line" open={a.status === "in_progress"}>
             <summary className="flex h-12 cursor-pointer items-center px-4 font-medium">Zaključi obisk</summary>
             <div className="border-t border-line p-4">
               <CompleteForm

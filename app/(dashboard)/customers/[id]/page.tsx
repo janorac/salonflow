@@ -138,7 +138,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         )}
       </Card>
 
-      <details className="group rounded-[var(--radius-card)] border border-line bg-surface">
+      <details className="group rounded-card border border-line bg-surface">
         <summary className="flex h-14 cursor-pointer items-center px-6 font-medium">Uredi podatke stranke</summary>
         <div className="border-t border-line p-6">
           <CustomerForm
@@ -158,7 +158,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       ) : null}
 
       {canManage(salon.role) && !c.anonymized_at ? (
-        <details className="rounded-[var(--radius-card)] border border-line bg-surface">
+        <details className="rounded-card border border-line bg-surface">
           <summary className="flex h-14 cursor-pointer items-center px-6 font-medium">Varstvo podatkov (GDPR)</summary>
           <div className="space-y-5 border-t border-line p-6">
             <div className="space-y-2">
@@ -166,7 +166,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
               <a
                 href={`/api/admin/customers/${c.id}/export`}
                 download
-                className="inline-flex h-11 items-center gap-2 rounded-xl border border-line bg-surface px-4 font-medium hover:bg-canvas"
+                className="inline-flex h-11 items-center gap-2 rounded-control border border-line bg-surface px-4 font-medium hover:bg-canvas"
               >
                 <Download className="size-4" aria-hidden /> Izvozi podatke stranke
               </a>
@@ -184,7 +184,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       ) : null}
 
       {canManage(salon.role) && (totalAppointments ?? 0) === 0 ? (
-        <details className="rounded-[var(--radius-card)] border border-line bg-surface">
+        <details className="rounded-card border border-line bg-surface">
           <summary className="flex h-14 cursor-pointer items-center px-6 font-medium text-danger">Izbriši stranko</summary>
           <form action={deleteCustomer.bind(null, c.id)} className="space-y-3 border-t border-line p-6">
             <p className="text-ink-muted">Stranka nima rezervacij. Brisanja ni mogoče razveljaviti.</p>

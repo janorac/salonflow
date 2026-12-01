@@ -12,7 +12,7 @@ export function BookingLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 truncate rounded-xl bg-canvas px-4 py-3 text-sm">{url}</code>
+      <code className="min-w-0 flex-1 truncate rounded-control bg-canvas px-4 py-3 text-sm">{url}</code>
       <Button
         variant="secondary"
         onClick={async () => {
@@ -149,7 +149,7 @@ export function ExceptionForm({ today }: { today: string }) {
           <>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Vrsta">
               {([["closed", "Zaprto (dopust, praznik)"], ["special", "Poseben delovni čas"]] as const).map(([k, label]) => (
-                <label key={k} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
+                <label key={k} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
                   <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="size-5 accent-[var(--color-accent)]" />
                   <span className="text-sm font-medium">{label}</span>
                 </label>

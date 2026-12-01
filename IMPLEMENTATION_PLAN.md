@@ -1,4 +1,4 @@
-# SalonFlow – načrt implementacije
+# Salončić – načrt implementacije
 
 Stanje: **2026-12-02** (Faza 8)
 
