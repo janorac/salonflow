@@ -21,6 +21,8 @@ export interface AvailabilityData {
   durationMinutes: number;
   bufferMinutes: number;
   priceCents: number;
+  /** Bumped by the DB on every working-hours / schedule-exception change (optimistic concurrency) */
+  scheduleVersion?: number;
   settings: {
     minNoticeMinutes: number;
     maxAdvanceDays: number;

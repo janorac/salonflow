@@ -59,6 +59,15 @@ Preverjeno:
 | HTTP API, javna stran, cron | Zahteva namestitev aplikacije. | Vercel preview + `SUPABASE_SECRET_KEY` v okoljskih spremenljivkah. |
 | Infobip / Resend | Ni poverilnic. | Preizkusni SMS/e-pošta (glej `NOTIFICATIONS.md`). |
 
+## 4a. Urnik po dnevih – migracija 9 (2026-12-01)
+
+- Migracija `day_plan` izvedena na `salonflow-staging` po odobritvi lastnika. Pred tem preverjeno: migracija le doda funkcijo in pravice; zadnja sprememba rezervacij/obvestil je bila 27. 11. (pred migracijo), po migraciji nespremenjeno.
+- Pravice: `anon` brez izvajanja, `authenticated` da (preverjanje vloge owner/manager v funkciji), `SECURITY DEFINER` s `search_path=""`.
+- `tests/staging/verify_day_plan.sql` (ena transakcija, razveljavljena): **29 ok, 0 FAIL** – teden v enem klicu (deljen dan, prost dan z razlogom, redni dnevi), opozorilo za 2 obstoječa termina izven novega urnika, termini nespremenjeni in brez obvestil o odpovedi, redni tedenski urnik nespremenjen, audit, javni podatki vsebujejo nove intervale brez zasebnega razloga/imen/telefona, vrnitev na redni urnik, današnji dan dovoljen, pretekli dan zaklenjen, > 1 leto, podvojen datum, prekrivanje, konec ≤ začetek, > 6 intervalov, neveljaven način/čas, > 31 dni, atomičnost (veljaven + neveljaven dan → nič shranjeno), salon B ne more brati/spreminjati/shranjevati urnika salona A, zaposleni (employee) ne more shranjevati, `anon` 42501. Po preizkusu v bazi ni testnih podatkov.
+- Preview: `SUPABASE_SECRET_KEY` (deljena spremenljivka, povezana s projektom) in `CRON_SECRET` delujeta – javni API vrne storitve (200), cron brez gesla 401.
+- **Najdena težava sočasnosti:** rezervacija, izračunana iz starega urnika, je lahko uspela po zaprtju dneva (baza ni preverjala delovnega časa). Popravek: migracija 10 (`schedule_version`), lokalno testirana (SQL + pravi test z dvema povezavama). **Na stagingu še ni izvedena – čaka odobritev.**
+- Ni preverjeno v brskalniku na Previewu (prijava, zaslon »Urnik po dnevih«): čaka nastavitev Supabase Auth URL in dovoljenih domen za moje okolje.
+
 ## 5. Naslednji koraki
 
 1. Vercel preview z `NEXT_PUBLIC_SUPABASE_URL=https://anctwjaccgcwhprmwgww.supabase.co`, publishable ključem in `SUPABASE_SECRET_KEY` (vnese uporabnik v Vercel).

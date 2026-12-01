@@ -261,6 +261,8 @@ export async function createPublicBooking(
     p_note: d.note || null,
     p_marketing_consent: d.marketingConsent,
     p_idempotency_key: key,
+    // the schedule snapshot this slot was checked against; the DB refuses (SF409) if it changed since
+    p_schedule_version: loaded.data.scheduleVersion ?? null,
   });
   if (error) {
     const e = fromDbError(error);

@@ -81,7 +81,8 @@ Preverjeno brez ugotovitev: vse SECURITY DEFINER funkcije imajo `search_path = '
 2. Brez nove tabele: dnevi se shranijo kot `schedule_exceptions` (že podpira več intervalov na datum) – algoritem razpoložljivosti ostaja en sam, javno in admin naročanje ga uporabljata nespremenjeno.
 3. Shranjevanje tedna je ena transakcija (`admin_save_day_plan`); pretekli dnevi so zaklenjeni.
 4. Obstoječi termini, ki po spremembi padejo izven delovnega časa, se **ne** odpovejo samodejno – frizer dobi opozorilo s številom terminov.
-5. Popravljena napaka v obrazcih: po napaki strežnika (zaseden čas, izven delovnega časa) se je izbrana ura v spustnem seznamu vrnila na prvotno vrednost; zdaj ostane izbrana (regresijski UI test).
+5. **Sočasnost (migracija 10):** vsaka sprememba urnika poveča `staff_members.schedule_version`; javna rezervacija pošlje različico, s katero je bil termin preverjen, baza jo pod zaklepom frizerja primerja in ob razliki vrne 409 (stranka dobi osvežene termine). Pravila delovnega časa ostanejo samo v `lib/availability`. Admin rezervacija različice ne preverja (frizer lahko vedno rezervira tudi izven delovnega časa s potrditvijo) – znana omejitev.
+6. Popravljena napaka v obrazcih: po napaki strežnika (zaseden čas, izven delovnega časa) se je izbrana ura v spustnem seznamu vrnila na prvotno vrednost; zdaj ostane izbrana (regresijski UI test).
 
 ## Predlog za prodajo (čaka potrditev lastnika)
 
