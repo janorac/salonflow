@@ -1,3 +1,4 @@
+import { Mail, MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -13,7 +14,7 @@ export default async function SettingsPage() {
   const [{ data: s }, { data: st }] = await Promise.all([
     supabase.from("salons").select("name, slug, address, phone, email").eq("id", salon.salonId).single(),
     supabase.from("salon_settings")
-      .select("min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before, booking_page_enabled, privacy_notice, retention_months")
+      .select("min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before, booking_page_enabled, privacy_notice, retention_months, sms_enabled, sms_monthly_limit")
       .eq("salon_id", salon.salonId).single(),
   ]);
   if (!s || !st) throw new Error("Napaka pri branju nastavitev.");
@@ -52,6 +53,30 @@ export default async function SettingsPage() {
             privacyNotice: st.privacy_notice ?? "",
           }}
         />
+      </Card>
+
+      <Card>
+        <CardTitle className="mb-1">Obvestila strankam</CardTitle>
+        <ul className="mt-3 divide-y divide-line">
+          <li className="flex items-start gap-3 py-3">
+            <Mail className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+            <span>
+              <span className="block font-medium">E-pošta – vklopljena</span>
+              <span className="block text-sm text-ink-muted">
+                Potrditev, opomnik pred terminom ({st.reminder_hours_before} h), sprememba in odpoved. Stranka lahko termin doda v svoj koledar.
+              </span>
+            </span>
+          </li>
+          <li className="flex items-start gap-3 py-3">
+            <MessageSquare className="mt-0.5 size-5 shrink-0 text-ink-muted" aria-hidden />
+            <span>
+              <span className="block font-medium">SMS – {st.sms_enabled && st.sms_monthly_limit > 0 ? `vklopljen (največ ${st.sms_monthly_limit} na mesec)` : "izklopljen"}</span>
+              <span className="block text-sm text-ink-muted">
+                SMS sporočila so plačljiva in se vklopijo po dogovoru. Ko je mesečna meja dosežena, stranke prejmejo samo e-pošto.
+              </span>
+            </span>
+          </li>
+        </ul>
       </Card>
 
       <Card>

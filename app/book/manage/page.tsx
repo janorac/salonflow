@@ -3,7 +3,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { connection } from "next/server";
-import { CalendarCheck, CalendarX, Phone } from "lucide-react";
+import { CalendarCheck, CalendarPlus, CalendarX, Phone } from "lucide-react";
 import { CancelBooking } from "@/components/booking/cancel-booking";
 import { checkRateLimits, clientIp } from "@/lib/api/rate-limit";
 import { RATE_LIMITED_MESSAGE } from "@/lib/api/public";
@@ -15,6 +15,13 @@ export const metadata: Metadata = { title: "Vaša rezervacija" };
 
 function longDate(iso: string, timeZone: string) {
   return new Intl.DateTimeFormat("sl-SI", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone }).format(new Date(iso));
+}
+
+function confirmationText(n: { email: boolean; sms: boolean } | undefined): string {
+  if (n?.email && n.sms) return "Potrditev smo poslali na vašo e-pošto in v sporočilu SMS. Pred terminom vas opomnimo.";
+  if (n?.email) return "Potrditev smo poslali na vašo e-pošto. Pred terminom vas opomnimo po e-pošti.";
+  if (n?.sms) return "Potrditev boste prejeli v sporočilu SMS. Pred terminom vas opomnimo.";
+  return "Shranite to stran ali dodajte termin v koledar – potrditve po e-pošti ne boste prejeli.";
 }
 
 function Box({ children }: { children: React.ReactNode }) {
@@ -57,7 +64,7 @@ async function ManageContent({ searchParams }: PageProps<"/book/manage">) {
           {cancelled ? "Termin je odpovedan" : isNew ? "Rezervacija je potrjena" : "Vaša rezervacija"}
         </h1>
         {isNew && !cancelled ? (
-          <p className="mt-1 text-ink-muted">Potrditev boste prejeli tudi v sporočilu SMS.</p>
+          <p className="mt-1 text-ink-muted" data-testid="confirmation-channels">{confirmationText(b.notifications)}</p>
         ) : null}
 
         <dl className="mt-6 space-y-3 text-left">
@@ -80,6 +87,16 @@ async function ManageContent({ searchParams }: PageProps<"/book/manage">) {
             ) : null}
           </div>
         </dl>
+
+        {!cancelled ? (
+          <a
+            href={`/api/public/bookings/ics?t=${token}`}
+            download="termin.ics"
+            className="mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-control border border-line bg-surface font-medium shadow-card hover:bg-surface-muted"
+          >
+            <CalendarPlus className="size-5" aria-hidden /> Dodaj v koledar
+          </a>
+        ) : null}
 
         {b.canCancel ? (
           <div className="mt-6 space-y-2">

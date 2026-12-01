@@ -149,7 +149,7 @@ async function BookingContent({ params, searchParams }: PageProps<"/book/[slug]"
   if (chosenSlot && selectedDate) {
     const privacy =
       salon.privacyNotice ??
-      `Vaše ime, priimek, telefonsko številko in (neobvezno) e-pošto ${salon.name} uporablja samo za izvedbo rezervacije ter obvestila o terminu (SMS/e-pošta). Podatkov ne posredujemo tretjim osebam, razen ponudnikom za pošiljanje sporočil.`;
+      `Vaše ime, priimek, telefonsko številko in (neobvezno) e-pošto ${salon.name} uporablja samo za izvedbo rezervacije ter obvestila o terminu (${salon.smsNotifications ? "e-pošta, SMS" : "e-pošta"}). Podatkov ne posredujemo tretjim osebam, razen ponudnikom za pošiljanje sporočil.`;
     return (
       <Shell salon={salon}>
         <Steps step={3} />
@@ -168,6 +168,7 @@ async function BookingContent({ params, searchParams }: PageProps<"/book/[slug]"
             serviceId={service.id}
             startAt={chosenSlot.startAt}
             privacyNotice={privacy}
+            smsNotifications={salon.smsNotifications}
             changeTimeHref={href(slug, { service: service.id, from, date: selectedDate })}
           />
         </div>

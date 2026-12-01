@@ -12,12 +12,15 @@ export function BookingForm({
   serviceId,
   startAt,
   privacyNotice,
+  smsNotifications = false,
   changeTimeHref,
 }: {
   slug: string;
   serviceId: string;
   startAt: string;
   privacyNotice: string;
+  /** the salon sends SMS; otherwise confirmations and reminders go by e-mail only */
+  smsNotifications?: boolean;
   changeTimeHref: string;
 }) {
   const [state, action] = useActionState<PublicBookingFormState, FormData>(createBookingAction.bind(null, slug), {});
@@ -57,11 +60,13 @@ export function BookingForm({
           <Input id="lastName" name="lastName" autoComplete="family-name" defaultValue={v.lastName} aria-invalid={!!fe.lastName} required />
         </Field>
       </div>
-      <Field label="Telefonska številka" htmlFor="phone" error={fe.phone} hint="Na to številko prejmete potrditev in opomnik.">
+      <Field label="Telefonska številka" htmlFor="phone" error={fe.phone}
+        hint={smsNotifications ? "Na to številko prejmete potrditev in opomnik (SMS)." : "Salon vas pokliče, če bi bilo treba termin spremeniti."}>
         <Input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="041 123 456"
           defaultValue={v.phone} aria-invalid={!!fe.phone} required />
       </Field>
-      <Field label="E-pošta (neobvezno)" htmlFor="email" error={fe.email}>
+      <Field label={smsNotifications ? "E-pošta (neobvezno)" : "E-pošta (priporočeno)"} htmlFor="email" error={fe.email}
+        hint={smsNotifications ? "Potrditev in opomnik prejmete tudi po e-pošti." : "Na e-pošto prejmete potrditev in opomnik pred terminom."}>
         <Input id="email" name="email" type="email" inputMode="email" autoComplete="email" defaultValue={v.email} aria-invalid={!!fe.email} />
       </Field>
       <Field label="Sporočilo za frizerja (neobvezno)" htmlFor="note" error={fe.note}>

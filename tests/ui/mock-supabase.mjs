@@ -44,7 +44,7 @@ const appointments = [
 const tables = {
   salon_memberships: [{ role: ROLE, salon: { id: SALON, name: "Frizerstvo Marko", slug: "frizerstvo-marko", timezone: "Europe/Ljubljana" } }],
   salons: [{ id: SALON, name: "Frizerstvo Marko", slug: "frizerstvo-marko", address: "Slovenska 1, Ljubljana", phone: "01 234 56 78", email: "info@marko.si" }],
-  salon_settings: [{ min_notice_minutes: 60, max_advance_days: 60, slot_interval_minutes: 15, reminder_hours_before: 24, booking_page_enabled: true, privacy_notice: null, retention_months: 24 }],
+  salon_settings: [{ min_notice_minutes: 60, max_advance_days: 60, slot_interval_minutes: 15, reminder_hours_before: 24, booking_page_enabled: true, privacy_notice: null, retention_months: 24, sms_enabled: true, sms_monthly_limit: 300 }],
   services,
   customers,
   appointments,
@@ -210,7 +210,7 @@ const replayDto = (a) => ({ startAt: a.startAt, serviceEndAt: a.serviceEndAt, du
 Object.assign(dynamicRpc, {
   public_salon: (b) => (b.p_slug !== PUBLIC_SLUG ? { data: null } : {
     data: { id: SALON, name: "Frizerstvo Marko", slug: PUBLIC_SLUG, address: "Slovenska 1, Ljubljana", phone: "01 234 56 78",
-      timezone: TZ, privacyNotice: null,
+      timezone: TZ, privacyNotice: null, smsNotifications: true,
       services: publicServices().map((x) => ({ id: x.id, name: x.name, description: x.description, priceCents: x.price_cents, durationMinutes: x.default_duration_minutes })) },
   }),
   public_availability_data: (b) => {
@@ -256,7 +256,9 @@ Object.assign(dynamicRpc, {
     if (!a) return { data: null };
     return { data: { salonName: "Frizerstvo Marko", salonSlug: PUBLIC_SLUG, salonPhone: "01 234 56 78", salonAddress: "Slovenska 1, Ljubljana",
       serviceName: a.service.name, startAt: a.startAt, serviceEndAt: a.serviceEndAt, durationMinutes: a.durationMinutes, priceCents: a.priceCents,
-      timezone: TZ, status: ACTIVE.includes(a.status) ? "confirmed" : a.status, canCancel: a.status === "confirmed" && a.startAt > new Date().toISOString() } };
+      timezone: TZ, status: ACTIVE.includes(a.status) ? "confirmed" : a.status, canCancel: a.status === "confirmed" && a.startAt > new Date().toISOString(),
+      notifications: { email: outbox.some((o) => o.appointment_id === a.id && o.channel === "email"), sms: outbox.some((o) => o.appointment_id === a.id && o.channel === "sms") },
+      calendarUid: `uid-${a.id}` } };
   },
   public_cancel_booking: (b) => {
     const a = calAppointments.find((x) => x.id === tokens.get(b.p_token));

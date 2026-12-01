@@ -42,6 +42,12 @@ export function cancelUrl(siteUrl: string | undefined, token: string | null | un
   return `${siteUrl.replace(/\/+$/, "")}/book/manage?t=${token}`;
 }
 
+/** "Dodaj v koledar" (.ics) – same token as the manage link. */
+export function calendarUrl(siteUrl: string | undefined, token: string | null | undefined): string | null {
+  if (!siteUrl || !token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  return `${siteUrl.replace(/\/+$/, "")}/api/public/bookings/ics?t=${token}`;
+}
+
 interface Parts {
   salon: string;
   service: string;
@@ -49,6 +55,7 @@ interface Parts {
   firstName: string | null;
   t: FormattedTime;
   link: string | null;
+  calendar: string | null;
   durationMinutes: number | null;
 }
 
@@ -61,6 +68,7 @@ function parts(payload: NotificationPayload, siteUrl: string | undefined): Parts
     firstName: payload.customerFirstName?.trim() || null,
     t: formatAppointmentTime(payload.startAt, payload.timezone),
     link: cancelUrl(siteUrl, payload.cancelToken),
+    calendar: calendarUrl(siteUrl, payload.cancelToken),
     durationMinutes: payload.durationMinutes ?? null,
   };
 }
@@ -130,6 +138,7 @@ export function renderEmail(template: TemplateKey, payload: NotificationPayload,
     "",
     footerText,
     ...(p.link && template !== "booking_cancelled" ? [p.link] : []),
+    ...(p.calendar && template !== "booking_cancelled" ? ["", "Dodaj v koledar:", p.calendar] : []),
     "",
     p.salon,
   ].join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
@@ -147,6 +156,7 @@ ${rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:${BRAND.inkM
 </table>
 ${footerText ? `<p style="margin:0 0 12px;font-size:15px">${e(footerText)}</p>` : ""}
 ${p.link && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;background:${BRAND.accent};color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Ogled ali odpoved termina</a></p>` : ""}
+${p.calendar && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.calendar)}" style="color:${BRAND.accent};font-weight:600;text-decoration:none">Dodaj v koledar (.ics)</a></p>` : ""}
 <p style="margin:16px 0 0;font-size:14px;color:${BRAND.inkMuted}">${e(p.salon)}</p>
 </td></tr></table>
 </body></html>`;

@@ -168,6 +168,14 @@ with sync_playwright() as p:
     check(page.locator("[data-testid=booking-status]").inner_text() == "Rezervacija je potrjena" and page.is_visible("text=ob 10:00"),
           "confirmation page after booking")
     check("Nika" not in page.content() and "070 123" not in page.content(), "confirmation page shows no personal data")
+    check("SMS" in page.locator("[data-testid=confirmation-channels]").inner_text(), "confirmation text names the channels actually used")
+    ics_href = page.get_by_role("link", name="Dodaj v koledar").get_attribute("href")
+    ics = page.request.get(base + ics_href)
+    body = ics.text()
+    check(ics.status == 200 and ics.headers.get("content-type", "").startswith("text/calendar") and "BEGIN:VEVENT" in body
+          and "DTSTART:" in body and "Nika" not in body and "070" not in body, "'Dodaj v koledar' returns an .ics without personal data")
+    bad = page.request.get(base + "/api/public/bookings/ics?t=" + "0" * 64)
+    check(bad.status == 404, "unknown token -> 404 for the .ics")
     page.screenshot(path=f"{out}/public_4_confirmed.png", full_page=True)
     page.get_by_role("button", name="Odpovej termin").click()
     page.get_by_role("button", name="Da, odpovej").click()

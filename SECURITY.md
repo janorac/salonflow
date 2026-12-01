@@ -73,6 +73,8 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja).
   - stranka brez termina v zadnjih *N* mesecih se anonimizira – *N* nastavi salon v Nastavitvah (12–120, privzeto **24**);
   - prejemnik in vsebina obvestil se odstranita po **90 dneh**;
   - audit log se hrani **36 mesecev**; zapisi omejevalnika 2 dni.
+- E-pošta, vpisana ob javni rezervaciji za profil brez e-pošte, se shrani le na termin (`notify_email`), vključena je v izvoz in odstranjena ob anonimizaciji.
+- Plačljivih SMS salon ne more vklopiti sam (pravice na stolpcih `salon_settings`); mesečna meja prepreči nenadzorovane stroške.
 - Roki so tehnična privzeta vrednost, ne pravni nasvet; salon kot upravljavec jih prilagodi svoji evidenci dejavnosti obdelave. Računovodski podatki (računi, davčna blagajna) niso v Salončiću.
 
 ## Odprta tveganja (pred produkcijo)

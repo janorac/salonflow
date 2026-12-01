@@ -99,6 +99,7 @@ Osnova: `/api/public`. Brez prijave, brez piškotkov. Strežnik kliče RPC-je s 
 | GET | `/salons/:slug/availability?serviceId=&from=YYYY-MM-DD&days=1..14` | Prosti začetki (`startAt`, `localTime`) po dnevih; privzeto trajanje | 200 |
 | POST | `/salons/:slug/bookings` | Rezervacija; telo: `serviceId, startAt, firstName, lastName, phone, email?, note?, marketingConsent?, privacyAccepted: true, idempotencyKey` (ali glava `Idempotency-Key`), `website` (honeypot, mora biti prazno) | 201 z `cancelToken`; 200 `idempotentReplay` (brez žetona) |
 | POST | `/bookings/cancel` | `{ token }` – odpoved stranke | 200 `{ cancelled: true }` |
+| GET | `/bookings/ics?t=<žeton>` | »Dodaj v koledar« – `text/calendar` (brez osebnih podatkov); neznan žeton → 404 | 200 |
 
 Napake: 404 `not_found` (neznan/neaktiven salon, storitev ni na voljo, neveljaven ali že porabljen žeton – vedno isto sporočilo), 409 `slot_taken` (termin ni več prost, izven pravil ali konflikt v bazi), 422 `validation_failed` (+ `fieldErrors`), 429 `rate_limited` (+ glava `Retry-After`).
 
