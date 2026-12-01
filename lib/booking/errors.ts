@@ -8,6 +8,8 @@ export interface DomainError {
 const MESSAGES: Record<string, DomainError> = {
   "23P01": { status: 409, code: "slot_taken", message: "Ta termin je bil pravkar zaseden. Izberite drug termin." },
   SF409: { status: 409, code: "slot_taken", message: "Ta termin ni več prost. Izberite drug termin." },
+  // the schedule changed after the slot was checked (optimistic concurrency, migration 10)
+  SF412: { status: 409, code: "schedule_changed", message: "Urnik se je vmes spremenil. Izberite termin znova." },
   SF403: { status: 403, code: "forbidden", message: "Za to dejanje nimate dovoljenja." },
   "42501": { status: 403, code: "forbidden", message: "Za to dejanje nimate dovoljenja." },
   SF404: { status: 404, code: "not_found", message: "Podatek ne obstaja ali ni na voljo." },

@@ -267,6 +267,7 @@ export async function createPublicBooking(
   if (error) {
     const e = fromDbError(error);
     // 23P01/SF409 (taken meanwhile) and SF422 (notice/advance window passed meanwhile)
+    // ... and SF412 (the schedule changed after the customer saw the slots): fresh slots are shown
     if (e.status === 409 || error.code === "SF422") return failure({ ...ERRORS.conflict(), message: MESSAGES_PUBLIC.slotTaken });
     return failure(e);
   }

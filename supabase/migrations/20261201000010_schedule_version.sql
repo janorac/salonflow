@@ -1,12 +1,20 @@
--- Concurrency: schedule change vs. booking.
--- A customer may pick a slot from an older schedule while the hairdresser closes the day.
--- The DB only checked overlaps and blocked time, not working hours, so such a booking could
--- still succeed and would also be missing from the day-plan warning.
--- Fix (optimistic concurrency, no duplicated working-hours logic):
+-- Concurrency: schedule change vs. booking (public AND admin).
+-- A slot is computed by lib/availability from a schedule snapshot. Meanwhile the hairdresser
+-- may close the day or change the hours. The DB only re-checked overlaps and blocked time,
+-- not working hours, so:
+--   * a customer could still book on a day that was just closed;
+--   * an admin booking that lib/availability had accepted as "inside working hours"
+--     could end up outside the CURRENT hours without the explicit confirmation.
+-- Fix (optimistic concurrency; the working-hours rules stay only in lib/availability):
 --   * every change of working_hours / schedule_exceptions bumps staff_members.schedule_version;
 --   * availability data carries scheduleVersion;
---   * public_create_booking takes the per-staff lock and refuses (SF409) when the version
---     differs from the one the slot was computed with.
+--   * the booking entry points take an optional p_schedule_version; under the per-staff lock
+--     (the same lock _create_appointment and admin_save_day_plan take, so the check and the
+--     insert are in ONE transaction) they refuse with SF412 when the version changed.
+-- The existing functions are kept unchanged (renamed to *_v1, not callable by API roles);
+-- the public names become thin wrappers. Without p_schedule_version the behaviour is the
+-- same as before, so the previous app version keeps working.
+-- Rollback: supabase/rollback/20261201000010_schedule_version_down.sql
 
 alter table public.staff_members add column schedule_version bigint not null default 0;
 
@@ -33,6 +41,27 @@ create trigger working_hours_bump_schedule_version
 create trigger schedule_exceptions_bump_schedule_version
   after insert or update or delete on public.schedule_exceptions
   for each row execute function public._bump_schedule_version();
+
+-- Takes the per-staff lock and compares the version (no-op when p_expected is null).
+create or replace function public._assert_schedule_version(p_salon_id uuid, p_expected bigint)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_version bigint;
+begin
+  if p_expected is null then
+    return;
+  end if;
+  select schedule_version into v_version from public.staff_members
+    where salon_id = p_salon_id and is_active order by created_at limit 1 for update;
+  if v_version is distinct from p_expected then
+    raise exception 'Urnik se je vmes spremenil. Izberite termin znova.' using errcode = 'SF412';
+  end if;
+end;
+$$;
 
 create or replace function public._availability_data(
   p_salon_id uuid, p_service_id uuid, p_customer_id uuid, p_use_preferences boolean,
@@ -111,9 +140,14 @@ end;
 $$;
 
 
-drop function public.public_create_booking(text, uuid, timestamptz, text, text, text, text, text, text, boolean, text);
+-- ---------------------------------------------------------------------------- keep originals
+alter function public.public_create_booking(text, uuid, timestamptz, text, text, text, text, text, text, boolean, text) rename to _public_create_booking_v1;
+alter function public.admin_create_appointment(uuid, uuid, uuid, timestamptz, public.booking_source, text, text, boolean) rename to _admin_create_appointment_v1;
+alter function public.admin_create_appointment_new_customer(uuid, uuid, timestamptz, text, text, text, text, text, public.booking_source, text, text, boolean) rename to _admin_create_appointment_new_customer_v1;
+alter function public.admin_update_appointment(uuid, timestamptz, uuid, text, boolean, boolean) rename to _admin_update_appointment_v1;
 
-create or replace function public.public_create_booking(
+-- ---------------------------------------------------------------------------- wrappers
+create function public.public_create_booking(
   p_slug text, p_service_id uuid, p_start_at timestamptz,
   p_first_name text, p_last_name text, p_phone text, p_phone_normalized text, p_email text,
   p_note text, p_marketing_consent boolean, p_idempotency_key text,
@@ -126,80 +160,106 @@ set search_path = ''
 as $$
 declare
   v_salon_id uuid;
-  v_min_notice integer;
-  v_max_days integer;
-  v_customer_id uuid;
-  v_result jsonb;
-  v_version bigint;
 begin
-  select s.id, st.min_notice_minutes, st.max_advance_days into v_salon_id, v_min_notice, v_max_days
-  from public.salons s
-  join public.salon_settings st on st.salon_id = s.id
-  join public.services sv on sv.salon_id = s.id and sv.id = p_service_id
-  where s.slug = p_slug and s.is_active and st.booking_page_enabled
-    and sv.is_active and sv.is_bookable_online;
-  if v_salon_id is null then
-    raise exception 'Salon ali storitev ni na voljo.' using errcode = 'SF404';
+  select id into v_salon_id from public.salons where slug = p_slug;
+  -- A repeated request whose booking already exists is answered with that booking even
+  -- if the schedule changed since (idempotent replay comes before the version check).
+  if v_salon_id is not null and not (p_idempotency_key is not null and exists (
+       select 1 from public.appointments where salon_id = v_salon_id and idempotency_key = p_idempotency_key)) then
+    perform public._assert_schedule_version(v_salon_id, p_schedule_version);
   end if;
-
-  if p_start_at < now() + make_interval(mins => v_min_notice)
-     or p_start_at > now() + make_interval(days => v_max_days) then
-    raise exception 'Termin ni več na voljo za spletno naročanje.' using errcode = 'SF422';
-  end if;
-
-  -- Find or create the customer by normalized phone. An existing profile is
-  -- never modified from the public form (identity is not verified).
-  select id into v_customer_id from public.customers
-    where salon_id = v_salon_id and phone_normalized = p_phone_normalized;
-  if v_customer_id is null then
-    insert into public.customers (salon_id, first_name, last_name, phone, phone_normalized, email,
-                                  marketing_consent, marketing_consent_at)
-    values (v_salon_id, p_first_name, coalesce(p_last_name, ''), p_phone, p_phone_normalized,
-            nullif(p_email, ''), coalesce(p_marketing_consent, false),
-            case when p_marketing_consent then now() end)
-    on conflict (salon_id, phone_normalized) where phone_normalized is not null do nothing
-    returning id into v_customer_id;
-    if v_customer_id is null then
-      select id into v_customer_id from public.customers
-        where salon_id = v_salon_id and phone_normalized = p_phone_normalized;
-    end if;
-  end if;
-
-  -- The slot was computed by lib/availability from a schedule snapshot (scheduleVersion).
-  -- Take the per-staff lock now (the same lock _create_appointment and admin_save_day_plan
-  -- take) and refuse if the schedule changed since that snapshot: the hours the customer
-  -- saw may no longer be valid. The working-hours rules stay in one place (lib/availability).
-  if p_schedule_version is not null then
-    select schedule_version into v_version from public.staff_members
-      where salon_id = v_salon_id and is_active order by created_at limit 1 for update;
-    if v_version is distinct from p_schedule_version then
-      raise exception 'Urnik se je vmes spremenil. Izberite termin znova.' using errcode = 'SF409';
-    end if;
-  end if;
-
-  v_result := public._create_appointment(v_salon_id, p_service_id, v_customer_id, p_start_at,
-    'online', false, p_note, p_idempotency_key, true);
-
-  -- If an existing profile had no e-mail, still confirm to the address entered now.
-  if not (v_result->>'idempotentReplay')::boolean and nullif(p_email, '') is not null
-     and not exists (select 1 from public.notification_outbox o
-                     where o.appointment_id = (v_result->>'id')::uuid and o.channel = 'email') then
-    insert into public.notification_outbox (salon_id, appointment_id, channel, recipient, template_key, payload)
-    select o.salon_id, o.appointment_id, 'email', p_email, o.template_key, o.payload
-      from public.notification_outbox o
-     where o.appointment_id = (v_result->>'id')::uuid and o.template_key = 'booking_confirmed'
-     limit 1;
-  end if;
-
-  -- what the confirmation screen needs (no personal data of anybody)
-  return v_result || jsonb_build_object(
-    'serviceName', (select name from public.services where id = p_service_id),
-    'salonName', (select name from public.salons where id = v_salon_id));
+  return public._public_create_booking_v1(p_slug, p_service_id, p_start_at, p_first_name, p_last_name, p_phone,
+    p_phone_normalized, p_email, p_note, p_marketing_consent, p_idempotency_key);
 end;
 $$;
 
+create function public.admin_create_appointment(
+  p_salon_id uuid, p_service_id uuid, p_customer_id uuid, p_start_at timestamptz,
+  p_source public.booking_source default 'manual', p_note text default null,
+  p_idempotency_key text default null, p_notify boolean default true,
+  p_schedule_version bigint default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public._require_role(p_salon_id, '{owner,manager,employee}');
+  if not (p_idempotency_key is not null and exists (
+       select 1 from public.appointments where salon_id = p_salon_id and idempotency_key = p_idempotency_key)) then
+    perform public._assert_schedule_version(p_salon_id, p_schedule_version);
+  end if;
+  return public._admin_create_appointment_v1(p_salon_id, p_service_id, p_customer_id, p_start_at,
+    p_source, p_note, p_idempotency_key, p_notify);
+end;
+$$;
 
+create function public.admin_create_appointment_new_customer(
+  p_salon_id uuid, p_service_id uuid, p_start_at timestamptz,
+  p_first_name text, p_last_name text, p_phone text, p_phone_normalized text, p_email text,
+  p_source public.booking_source default 'manual', p_note text default null,
+  p_idempotency_key text default null, p_notify boolean default true,
+  p_schedule_version bigint default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform public._require_role(p_salon_id, '{owner,manager,employee}');
+  if not (p_idempotency_key is not null and exists (
+       select 1 from public.appointments where salon_id = p_salon_id and idempotency_key = p_idempotency_key)) then
+    perform public._assert_schedule_version(p_salon_id, p_schedule_version);
+  end if;
+  return public._admin_create_appointment_new_customer_v1(p_salon_id, p_service_id, p_start_at, p_first_name,
+    p_last_name, p_phone, p_phone_normalized, p_email, p_source, p_note, p_idempotency_key, p_notify);
+end;
+$$;
+
+create function public.admin_update_appointment(
+  p_appointment_id uuid,
+  p_start_at timestamptz default null,
+  p_service_id uuid default null,
+  p_note text default null,
+  p_update_note boolean default false,
+  p_notify boolean default true,
+  p_schedule_version bigint default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_salon_id uuid;
+begin
+  select salon_id into v_salon_id from public.appointments where id = p_appointment_id;
+  if v_salon_id is null then
+    raise exception 'Termin ne obstaja.' using errcode = 'SF404';
+  end if;
+  perform public._require_role(v_salon_id, '{owner,manager,employee}');
+  -- lock order stays: staff member (here) -> appointment (inside _v1)
+  perform public._assert_schedule_version(v_salon_id, p_schedule_version);
+  return public._admin_update_appointment_v1(p_appointment_id, p_start_at, p_service_id, p_note, p_update_note, p_notify);
+end;
+$$;
+
+-- ---------------------------------------------------------------------------- privileges
 revoke execute on function public._bump_schedule_version() from public, anon, authenticated;
+revoke execute on function public._assert_schedule_version(uuid, bigint) from public, anon, authenticated;
 revoke execute on function public._availability_data(uuid, uuid, uuid, boolean, timestamptz, timestamptz, uuid) from public, anon, authenticated;
+revoke execute on function public._public_create_booking_v1(text, uuid, timestamptz, text, text, text, text, text, text, boolean, text) from public, anon, authenticated, service_role;
+revoke execute on function public._admin_create_appointment_v1(uuid, uuid, uuid, timestamptz, public.booking_source, text, text, boolean) from public, anon, authenticated;
+revoke execute on function public._admin_create_appointment_new_customer_v1(uuid, uuid, timestamptz, text, text, text, text, text, public.booking_source, text, text, boolean) from public, anon, authenticated;
+revoke execute on function public._admin_update_appointment_v1(uuid, timestamptz, uuid, text, boolean, boolean) from public, anon, authenticated;
+
 revoke execute on function public.public_create_booking(text, uuid, timestamptz, text, text, text, text, text, text, boolean, text, bigint) from public, anon, authenticated;
 grant execute on function public.public_create_booking(text, uuid, timestamptz, text, text, text, text, text, text, boolean, text, bigint) to service_role;
+revoke execute on function public.admin_create_appointment(uuid, uuid, uuid, timestamptz, public.booking_source, text, text, boolean, bigint) from public, anon;
+grant execute on function public.admin_create_appointment(uuid, uuid, uuid, timestamptz, public.booking_source, text, text, boolean, bigint) to authenticated;
+revoke execute on function public.admin_create_appointment_new_customer(uuid, uuid, timestamptz, text, text, text, text, text, public.booking_source, text, text, boolean, bigint) from public, anon;
+grant execute on function public.admin_create_appointment_new_customer(uuid, uuid, timestamptz, text, text, text, text, text, public.booking_source, text, text, boolean, bigint) to authenticated;
+revoke execute on function public.admin_update_appointment(uuid, timestamptz, uuid, text, boolean, boolean, bigint) from public, anon;
+grant execute on function public.admin_update_appointment(uuid, timestamptz, uuid, text, boolean, boolean, bigint) to authenticated;

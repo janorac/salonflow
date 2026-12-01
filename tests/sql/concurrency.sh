@@ -109,7 +109,7 @@ wait
 BOOKED=$($PSQL -c "select count(*) from public.appointments where idempotency_key = 'pub:race-sv'")
 CLOSED=$($PSQL -c "select count(*) from public.schedule_exceptions where salon_id = '$SALON' and exception_date = '$DAY' and is_closed")
 if [ "$BOOKED" = "0" ] && [ "$CLOSED" = "1" ] && echo "$RES" | grep -q "Urnik se je vmes spremenil"; then
-  echo "ok - booking racing a schedule change waits for the lock and is refused (SF409)"
+  echo "ok - booking racing a schedule change waits for the lock and is refused (SF412)"
 else
   echo "FAILED: schedule race -> booked=$BOOKED closed=$CLOSED result=$RES"; exit 1
 fi

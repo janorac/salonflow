@@ -156,6 +156,44 @@ describe("createAppointment", () => {
     expect(await createAppointment(ctxWith(fake), baseInput)).toMatchObject({ ok: true, status: 200, data: { idempotentReplay: true } });
   });
 
+  it("passes the schedule version for an 'inside working hours' booking, none when outside hours was confirmed", async () => {
+    const fake = bookingFake({ admin_availability_data: () => ({ data: availability({ scheduleVersion: 7 }) }) });
+    await createAppointment(ctxWith(fake), baseInput);
+    expect((fake.calls.find((c) => c.name === "admin_create_appointment")!.args as Record<string, unknown>).p_schedule_version).toBe(7);
+    const fake2 = bookingFake({ admin_availability_data: () => ({ data: availability({ scheduleVersion: 7 }) }) });
+    await createAppointment(ctxWith(fake2), { ...baseInput, startAt: at("18:00"), allowOutsideWorkingHours: true });
+    expect((fake2.calls.find((c) => c.name === "admin_create_appointment")!.args as Record<string, unknown>).p_schedule_version).toBeNull();
+  });
+
+  it("schedule changed meanwhile (SF412): checks again with the new schedule -> now outside hours -> 422, nothing booked", async () => {
+    let n = 0;
+    const fake = bookingFake({
+      // 1st load: open 08–16 (v1); 2nd load: the day was closed (v2)
+      admin_availability_data: () => ({ data: ++n === 1 ? availability({ scheduleVersion: 1 })
+        : availability({ scheduleVersion: 2, exceptions: [{ date: MON, isClosed: true, start: null, end: null }] }) }),
+      admin_create_appointment: () => ({ error: { code: "SF412", message: "Urnik se je vmes spremenil." } }),
+    });
+    const r = await createAppointment(ctxWith(fake), baseInput);
+    expect(r).toMatchObject({ ok: false, error: { status: 422, code: "outside_working_hours" } });
+    expect(fake.calls.filter((c) => c.name === "admin_create_appointment")).toHaveLength(1);
+  });
+
+  it("schedule changed meanwhile but the slot is still fine: second attempt books with the new version", async () => {
+    let n = 0;
+    const fake = bookingFake({
+      admin_availability_data: () => ({ data: availability({ scheduleVersion: ++n }) }),
+      admin_create_appointment: (a) => (a.p_schedule_version === 1
+        ? { error: { code: "SF412", message: "x" } } : { data: { id: APPT, startAt: a.p_start_at, idempotentReplay: false } }),
+    });
+    expect(await createAppointment(ctxWith(fake), baseInput)).toMatchObject({ ok: true, status: 201 });
+  });
+
+  it("schedule keeps changing: gives up after 2 attempts with 409 schedule_changed", async () => {
+    const fake = bookingFake({ admin_create_appointment: () => ({ error: { code: "SF412", message: "Urnik se je vmes spremenil." } }) });
+    expect(await createAppointment(ctxWith(fake), baseInput)).toMatchObject({ ok: false, error: { status: 409, code: "schedule_changed" } });
+    expect(fake.calls.filter((c) => c.name === "admin_create_appointment")).toHaveLength(2);
+  });
+
   it("reports invalid new-customer phone under newCustomer.phone", async () => {
     const r = await createAppointment(ctxWith(bookingFake()), { ...baseInput, customerId: undefined, newCustomer: { firstName: "Eva", phone: "123" } });
     expect(r.ok).toBe(false);
@@ -189,6 +227,19 @@ describe("updateAppointment", () => {
     expect(avail.p_exclude_appointment_id).toBe(APPT);
     const upd = fake.calls.find((c) => c.name === "admin_update_appointment")!.args as Record<string, unknown>;
     expect(upd).toMatchObject({ p_start_at: at("10:15"), p_service_id: SERVICE, p_update_note: false, p_notify: true });
+  });
+
+  it("move: stale schedule (SF412) is re-checked once with the current schedule", async () => {
+    let n = 0;
+    const fake = fakeSupabase({
+      rpc: {
+        admin_get_appointment: () => ({ data: detail() }),
+        admin_availability_data: () => ({ data: availability({ scheduleVersion: ++n }) }),
+        admin_update_appointment: (a) => (a.p_schedule_version === 1 ? { error: { code: "SF412", message: "x" } } : { data: { changed: true } }),
+      },
+    });
+    expect((await updateAppointment(ctxWith(fake), APPT, { startAt: at("10:15") })).ok).toBe(true);
+    expect(fake.calls.filter((c) => c.name === "admin_update_appointment").map((c) => (c.args as Record<string, unknown>).p_schedule_version)).toEqual([1, 2]);
   });
 
   it("service change is checked with the new service duration", async () => {

@@ -155,7 +155,7 @@ describe("createPublicBooking", () => {
     expect(r).toMatchObject({ ok: true, status: 200 });
   });
 
-  it.each([["23P01"], ["SF409"], ["SF422"]])("DB %s (race) -> 409 slot_taken", async (code) => {
+  it.each([["23P01"], ["SF409"], ["SF412"], ["SF422"]])("DB %s (race) -> 409 slot_taken", async (code) => {
     const f = bookingFake({ public_create_booking: () => ({ error: { code, message: "x" } }) });
     expect(await createPublicBooking(ctx(f), "salon-marko", validInput, NOW)).toMatchObject({ ok: false, error: { status: 409, code: "slot_taken" } });
   });
