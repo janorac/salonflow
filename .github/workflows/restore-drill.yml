@@ -1,0 +1,62 @@
+# Restore drill: makes a fresh encrypted backup of the live staging database, restores it into a
+# throw-away local Supabase stack on the runner (real auth/realtime schemas, our migrations) and
+# compares row counts table by table. Nothing is written to the source database.
+# Repository secrets: DATABASE_URL, BACKUP_PASSPHRASE (same as db-backup). Run manually or monthly.
+name: restore-drill
+on:
+  schedule:
+    - cron: "29 3 1 * *"
+  workflow_dispatch: {}
+permissions:
+  contents: read
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+    steps:
+      - name: Skip when not configured
+        id: cfg
+        run: |
+          if [ -z "$DATABASE_URL" ] || [ -z "$BACKUP_PASSPHRASE" ]; then echo "configured=false" >> "$GITHUB_OUTPUT"; else echo "configured=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/checkout@v4
+        if: steps.cfg.outputs.configured == 'true'
+      - name: Install PostgreSQL 17 client
+        if: steps.cfg.outputs.configured == 'true'
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+      - uses: supabase/setup-cli@v1
+        if: steps.cfg.outputs.configured == 'true'
+        with:
+          version: latest
+      - name: Start empty local Supabase (migrations applied, no seed)
+        if: steps.cfg.outputs.configured == 'true'
+        run: |
+          supabase init --force
+          # no test data in the drill target
+          rm -f supabase/seed.sql
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,storage-api,postgres-meta
+      - name: Backup → restore → compare
+        if: steps.cfg.outputs.configured == 'true'
+        run: |
+          export PATH=/usr/lib/postgresql/17/bin:$PATH
+          TARGET=postgresql://postgres:postgres@127.0.0.1:54322/postgres
+          bash scripts/db-backup.sh
+          FILE=$(ls backup-*.sql.gz.gpg | head -1)
+          TARGET_DATABASE_URL=$TARGET RESTORE_CONFIRM=OBNOVI SKIP_MIGRATIONS=1 bash scripts/db-restore.sh "$FILE"
+          Q="select string_agg(t || '=' || n, ' ' order by t) from (
+               select 'auth.users' t, (select count(*) from auth.users) n
+               union all select 'auth.identities', (select count(*) from auth.identities)
+               union all select format('%s', c.relname), (xpath('/row/n/text()', query_to_xml(format('select count(*) n from public.%I', c.relname), false, true, '')))[1]::text::bigint
+               from pg_class c join pg_namespace s on s.oid = c.relnamespace
+               where s.nspname = 'public' and c.relkind = 'r' and c.relname <> 'rate_limit_buckets') x"
+          SRC=$(psql "$DATABASE_URL" -At -c "$Q")
+          DST=$(psql "$TARGET" -At -c "$Q")
+          echo "vir:   $SRC" | tr ' ' '\n' | head -40
+          if [ "$SRC" = "$DST" ]; then echo "OBNOVA USPEŠNA: vse tabele imajo enako število vrstic."; else echo "RAZLIKA:"; echo "obnova: $DST" | tr ' ' '\n'; exit 1; fi
+          rm -f backup-*.sql.gz.gpg

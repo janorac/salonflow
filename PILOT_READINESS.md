@@ -15,7 +15,7 @@ Stanje: **2026-12-02 19:15**, različica `main`/`staging` (Preview `salonflow-gi
 | Nova vizualna identiteta | 🟢 preverjeno na Previewu | računalnik, tablica, telefon; posnetki v `docs/screenshots/` |
 | E-poštna obvestila | 🔴 ni konfigurirano | Resend ni nastavljen (navodila: `RESEND_SETUP.md`) |
 | SMS | ⚪ izklopljeno | namerno; plačljivo, vklop po odobritvi |
-| Varnostne kopije | 🟡 pripravljeno, ni vklopljeno | skrivnosti v GitHubu (`BACKUP_RESTORE.md`) |
+| Varnostne kopije | 🟢 vklopljeno | vsako noč šifrirano (GitHub, 14 dni); vaja obnove 2026-12-02 uspešna, vse tabele enake |
 | Spremljanje delovanja | 🟡 osnovno | `/api/health` + logi Vercel; zunanji monitor ni nastavljen |
 
 **Skupna ocena:** programsko je različica pripravljena za pilot z enim frizerjem. Manjkajo zunanje nastavitve: Resend (brez njega stranke ne dobijo nobenega obvestila), varnostne kopije, ločen pilotni projekt, domena. Trenutno: **ni še pripravljeno za pravega frizerja** – ocena ≈ 1–2 dni vašega dela za nastavitve, nato preizkus e-pošte.
@@ -75,9 +75,9 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 
 ## Infrastruktura
 
-- **Cron:** paket Vercel je **Hobby** (vsakominutni cron je bil 26. 11. zavrnjen), zato `vercel.json` ostaja dnevni (obvestila 05:17 UTC, vzdrževanje 02:43 UTC). Za točne opomnike je dodan brezplačen GitHub Actions razporejevalnik `.github/workflows/notifications-tick.yml` (vsakih 10 min kliče `/api/cron/notifications` s `CRON_SECRET`; repozitorij je javen, zato brez stroška). Vklopi se, ko v GitHubu nastavite skrivnosti `APP_URL` in `CRON_SECRET`. GitHub lahko zažene nekaj minut pozneje – opomnik 24 h prej je zato točen na ±15 min. Na Vercel Pro ga lahko zamenja urnik `* * * * *`.
+- **Cron:** paket Vercel je **Hobby** (vsakominutni cron je bil 26. 11. zavrnjen), zato `vercel.json` ostaja dnevni (obvestila 05:17 UTC, vzdrževanje 02:43 UTC). Za točne opomnike je dodan brezplačen GitHub Actions razporejevalnik `.github/workflows/notifications-tick.yml` (vsakih 10 min kliče `/api/cron/notifications` s `CRON_SECRET`; repozitorij je javen, zato brez stroška). Vklopljeno 2026-12-02 (prvi zagon: HTTP 200). GitHub lahko zažene nekaj minut pozneje – opomnik 24 h prej je zato točen na ±15 min. Na Vercel Pro ga lahko zamenja urnik `* * * * *`.
 - **Produkcija:** namestitve veje `main` v okolju Production nimajo spremenljivk in baze – stran ne deluje, a tudi ne more poškodovati podatkov. Pred prvo produkcijsko bazo je treba izvesti vse migracije 1–13 v vrstnem redu, nato šele nastaviti spremenljivke (koda zahteva migracijo 13).
-- **Varnostne kopije:** `scripts/db-backup.sh` / `db-restore.sh` + GitHub Action (vsako noč, šifrirano, 14 dni); obnova lokalno preizkušena. Ni vklopljeno, dokler ne nastavite skrivnosti.
+- **Varnostne kopije:** `scripts/db-backup.sh` / `db-restore.sh` + GitHub Action (vsako noč, šifrirano, 14 dni); vklopljeno 2026-12-02; mesečna samodejna vaja obnove (`restore-drill.yml`), prva uspešna.
 - **Napake in spremljanje:** logi Vercel, `/api/health` (200/503) za zunanji monitor; obvestila z napako vidna pri terminu.
 
 ## Odprta varnostna vprašanja
@@ -107,7 +107,7 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 - [ ] Ločen pilotni Supabase projekt (ločena odobritev) + Auth URL/Redirect URLs + potrditev e-pošte.
 - [ ] Resend: domena, DNS, API ključ, webhook (`RESEND_SETUP.md`).
 - [ ] Vercel: `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NOTIFICATIONS_SEND_IMMEDIATELY`; za produkcijo vse spremenljivke tudi v okolju Production; `RETENTION_MODE` ostane `dry-run`, dokler ne potrdite.
-- [ ] GitHub: `DATABASE_URL`, `BACKUP_PASSPHRASE` (`BACKUP_RESTORE.md`); `APP_URL`, `CRON_SECRET` (opomniki, `NOTIFICATIONS.md`).
+- [x] GitHub: `DATABASE_URL`, `BACKUP_PASSPHRASE`, `APP_URL`, `CRON_SECRET`, `VERCEL_PROTECTION_BYPASS` (2026-12-02).
 - [ ] Domena (npr. `saloncic.si`) in povezava z Vercel.
 - [ ] Zunanji monitor (npr. UptimeRobot, brezplačno) na `https://<domena>/api/health`.
 
@@ -115,9 +115,9 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 
 1. ~~Migraciji 12 in 13~~ – opravljeno.
 2. Kupite/izberite domeno in nastavite Resend po `RESEND_SETUP.md`.
-3. Preverite paket Vercel (Settings → Billing); za komercialno rabo in točne opomnike Pro. Odločite: Vercel Pro (cron na minuto) **ali** razporejevalnik v Supabase (nova migracija).
+3. Paket Vercel je Hobby; opomnike pokriva GitHub. Vercel Pro (20 $) potrebujete, ko pilot postane plačljiv.
 4. Odločitev: Supabase Pro ali lastne kopije za pilot; vklop zaščite pred uhajanjem gesel.
-5. Nastavite skrivnosti za varnostne kopije v GitHubu in enkrat izvedite vajo obnove.
+5. ~~Skrivnosti v GitHubu in vaja obnove~~ – opravljeno 2026-12-02.
 6. Sprejmite DPA pri ponudnikih; pripravite pogodbo/pogoje uporabe za pilotni salon.
 7. Odobritev ločenega pilotnega projekta in prenos (brez testnih salonov).
 8. Po nastavitvi Resend: rezervirajte termin na svoj e-naslov in uvozite .ics v Apple, Google in Outlook koledar (to lahko preverite samo vi).
