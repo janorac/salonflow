@@ -180,6 +180,11 @@ as $$
 declare
   v_c public.customers;
 begin
+  -- Same lock order as every booking function (staff row first): a booking for this customer that
+  -- runs at the same time either commits before the check below (and blocks anonymization) or waits.
+  perform 1 from public.staff_members st
+    where st.salon_id = (select c.salon_id from public.customers c where c.id = p_customer_id)
+    order by st.id for update;
   select * into v_c from public.customers where id = p_customer_id for update;
   if not found then
     raise exception 'Stranka ne obstaja.' using errcode = 'SF404';
@@ -270,6 +275,14 @@ end;
 $$;
 
 drop function if exists public._notification_channels(uuid);
+drop function if exists public.admin_notification_usage(uuid);
+drop function if exists public.record_delivery_event(text, text, timestamptz, text);
+drop function if exists public.reserve_sms_units(uuid, uuid, integer);
+drop function if exists public._sms_units_used(uuid, text, boolean);
+drop index if exists public.notification_outbox_provider_msg_idx;
+drop index if exists public.notification_outbox_salon_sms_month_idx;
+alter table public.notification_outbox drop column if exists sms_units, drop column if exists delivery_status,
+  drop column if exists delivered_at, drop column if exists delivery_detail;
 
 revoke update (min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before,
                booking_page_enabled, privacy_notice, retention_months) on public.salon_settings from authenticated;

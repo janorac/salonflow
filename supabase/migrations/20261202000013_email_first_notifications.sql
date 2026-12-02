@@ -1,5 +1,7 @@
 -- Obvestila: e-pošta je privzeti kanal, SMS izbirno po salonu z mesečno omejitvijo (brez nenadzorovanih stroškov),
 -- e-poštni opomnik pred terminom, e-pošta, vpisana ob javni rezervaciji, velja tudi za poznejša obvestila tega termina.
+-- SMS limit is counted in SMS parts and enforced again right before sending (reserve_sms_units).
+-- Delivery status from provider webhooks (record_delivery_event).
 -- Adds columns and replaces functions; existing rows are not modified (sms_enabled = false for all salons).
 
 -- ===========================================================================
@@ -13,6 +15,18 @@ comment on column public.salon_settings.sms_monthly_limit is 'Največ SMS sporo�
 
 alter table public.appointments add column if not exists notify_email text check (char_length(notify_email) <= 254);
 comment on column public.appointments.notify_email is 'E-pošta, vpisana ob javni rezervaciji, kadar profil stranke nima e-pošte (profil se iz javnega obrazca ne spreminja).';
+
+-- Outbox: SMS billing units actually reserved (parts of a multi-part SMS) and provider delivery status.
+alter table public.notification_outbox
+  add column if not exists sms_units smallint check (sms_units between 1 and 10),
+  add column if not exists delivery_status text check (delivery_status in ('delivered', 'delayed', 'bounced', 'complained', 'failed')),
+  add column if not exists delivered_at timestamptz,
+  add column if not exists delivery_detail text check (char_length(delivery_detail) <= 300);
+comment on column public.notification_outbox.sms_units is 'Število delov SMS, rezerviranih iz mesečne kvote (se šteje ob pošiljanju, enkrat na vrstico).';
+comment on column public.notification_outbox.delivery_status is 'Status dostave od ponudnika (webhook): delivered/delayed/bounced/complained/failed.';
+grant select (sms_units, delivery_status, delivered_at) on public.notification_outbox to authenticated;
+create index if not exists notification_outbox_provider_msg_idx on public.notification_outbox(provider_message_id) where provider_message_id is not null;
+create index if not exists notification_outbox_salon_sms_month_idx on public.notification_outbox(salon_id, created_at) where channel = 'sms';
 
 -- Salons edit their booking settings, but cannot switch on paid SMS or raise the limit themselves.
 revoke update on public.salon_settings from authenticated;
@@ -34,6 +48,120 @@ as $$
                       and o.channel = 'email' and o.template_key in ('booking_confirmed', 'booking_rescheduled')),
     'sms', exists (select 1 from public.notification_outbox o where o.appointment_id = p_appointment_id
                     and o.channel = 'sms' and o.template_key in ('booking_confirmed', 'booking_rescheduled')));
+$$;
+
+-- ===========================================================================
+-- 2b. SMS parts used this calendar month (in the salon's time zone).
+--     p_with_planned: also count queued, not yet reserved SMS (estimated 2 parts each).
+-- ===========================================================================
+create or replace function public._sms_units_used(p_salon_id uuid, p_tz text, p_with_planned boolean)
+returns integer
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select coalesce(sum(case when o.sms_units is not null then o.sms_units
+                           when p_with_planned and o.status in ('pending', 'processing') then 2
+                           else 0 end), 0)::int
+    from public.notification_outbox o
+   where o.salon_id = p_salon_id and o.channel = 'sms'
+     and o.created_at >= date_trunc('month', now() at time zone p_tz) at time zone p_tz;
+$$;
+
+-- Called by the worker right before handing an SMS to the provider. Reserves its parts from the
+-- monthly quota once per row (a retry of the same row does not count again). Over the limit or SMS
+-- switched off meanwhile: the SMS is cancelled ('sms_quota') and false is returned – never sent.
+create or replace function public.reserve_sms_units(p_id uuid, p_claim_token uuid, p_units integer)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_row public.notification_outbox;
+  v_enabled boolean;
+  v_limit integer;
+  v_tz text;
+begin
+  if p_units is null or p_units < 1 or p_units > 10 then
+    raise exception 'Neveljavno število delov SMS.' using errcode = 'SF422';
+  end if;
+  select * into v_row from public.notification_outbox where id = p_id;
+  if not found or v_row.channel <> 'sms' or v_row.status <> 'processing' or v_row.claim_token is distinct from p_claim_token then
+    return false;
+  end if;
+  if v_row.sms_units is not null then
+    return true; -- already reserved by an earlier attempt
+  end if;
+  perform pg_advisory_xact_lock(hashtext('sms_quota:' || v_row.salon_id::text));
+  select st.sms_enabled, st.sms_monthly_limit, s.timezone into v_enabled, v_limit, v_tz
+    from public.salon_settings st join public.salons s on s.id = st.salon_id where st.salon_id = v_row.salon_id;
+  if not coalesce(v_enabled, false) or public._sms_units_used(v_row.salon_id, v_tz, false) + p_units > coalesce(v_limit, 0) then
+    update public.notification_outbox
+       set status = 'cancelled', error_message = 'sms_quota: mesečna meja SMS je dosežena ali SMS ni vklopljen',
+           locked_at = null, claim_token = null, payload = payload - 'cancelToken'
+     where id = p_id;
+    return false;
+  end if;
+  update public.notification_outbox set sms_units = p_units where id = p_id;
+  return true;
+end;
+$$;
+
+-- Delivery status reported by the provider (webhook). Matches the provider's message id; never
+-- moves a row back from a final delivery state to 'delayed'.
+create or replace function public.record_delivery_event(
+  p_provider_message_id text, p_status text, p_at timestamptz default null, p_detail text default null
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_status not in ('delivered', 'delayed', 'bounced', 'complained', 'failed') or nullif(p_provider_message_id, '') is null then
+    return false;
+  end if;
+  update public.notification_outbox o
+     set delivery_status = case when p_status = 'delayed' and o.delivery_status is not null then o.delivery_status else p_status end,
+         delivered_at = case when p_status = 'delivered' then coalesce(p_at, now()) else o.delivered_at end,
+         delivery_detail = coalesce(left(p_detail, 300), o.delivery_detail)
+   where o.provider_message_id = left(p_provider_message_id, 200);
+  return found;
+end;
+$$;
+
+-- "Obvestila strankam" in Settings: this month's SMS use and e-mail delivery summary (owner/manager).
+create or replace function public.admin_notification_usage(p_salon_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+  v_tz text;
+  v_from timestamptz;
+begin
+  perform public._require_role(p_salon_id, '{owner,manager}');
+  select timezone into v_tz from public.salons where id = p_salon_id;
+  v_from := date_trunc('month', now() at time zone v_tz) at time zone v_tz;
+  return jsonb_build_object(
+    'month', to_char(now() at time zone v_tz, 'YYYY-MM'),
+    'smsEnabled', (select sms_enabled from public.salon_settings where salon_id = p_salon_id),
+    'smsLimit', (select sms_monthly_limit from public.salon_settings where salon_id = p_salon_id),
+    'smsUnitsUsed', public._sms_units_used(p_salon_id, v_tz, false),
+    'smsMessagesSent', (select count(*) from public.notification_outbox where salon_id = p_salon_id and channel = 'sms'
+                         and status = 'sent' and created_at >= v_from),
+    'email', (select jsonb_build_object(
+                'queued', count(*) filter (where status in ('pending', 'processing')),
+                'sent', count(*) filter (where status = 'sent' and delivery_status is null),
+                'delivered', count(*) filter (where delivery_status = 'delivered'),
+                'failed', count(*) filter (where status = 'failed' or delivery_status in ('bounced', 'failed', 'complained')))
+                from public.notification_outbox where salon_id = p_salon_id and channel = 'email' and created_at >= v_from)
+  );
+end;
 $$;
 
 -- ===========================================================================
@@ -98,15 +226,16 @@ begin
     return;
   end if;
 
-  -- SMS (optional, paid): only when enabled for the salon and still under this month's limit
+  -- SMS (optional, paid): only when enabled for the salon and still under this month's limit.
+  -- Planning estimate in SMS parts: 2 per message not yet sent (a confirmation with a link is
+  -- usually 2 parts), the real part count once reserved. The hard limit is enforced again when
+  -- sending (reserve_sms_units), so the limit can never be exceeded.
   v_sms := a.sms_enabled and a.phone_normalized is not null and a.sms_monthly_limit > 0;
   if v_sms then
-    v_needed := 1 + (v_reminder_at is not null)::int;
-    -- serialize the count per salon so parallel bookings cannot overshoot the limit
+    v_needed := 2 * (1 + (v_reminder_at is not null)::int);
+    -- serialize per salon so parallel bookings cannot overshoot the estimate
     perform pg_advisory_xact_lock(hashtext('sms_quota:' || a.salon_id::text));
-    select count(*) into v_used from public.notification_outbox o
-     where o.salon_id = a.salon_id and o.channel = 'sms' and o.status <> 'cancelled'
-       and o.created_at >= date_trunc('month', now() at time zone a.timezone) at time zone a.timezone;
+    v_used := public._sms_units_used(a.salon_id, a.timezone, true);
     if v_used + v_needed > a.sms_monthly_limit then
       v_sms := false;
     end if;
@@ -158,6 +287,12 @@ begin
      or p_start_at > now() + make_interval(days => v_max_days) then
     raise exception 'Termin ni več na voljo za spletno naročanje.' using errcode = 'SF422';
   end if;
+
+  -- Lock the staff row before looking up the customer (same order as every booking/anonymization
+  -- function): a concurrent anonymization is either committed first – the old phone is then gone and
+  -- a new profile is created – or waits for this booking and refuses (future booking).
+  perform 1 from public.staff_members st where st.salon_id = v_salon_id and st.is_active
+    order by st.created_at limit 1 for update;
 
   -- Find or create the customer by normalized phone. An existing profile is
   -- never modified from the public form (identity is not verified).
@@ -258,6 +393,11 @@ as $$
 declare
   v_c public.customers;
 begin
+  -- Same lock order as every booking function (staff row first): a booking for this customer that
+  -- runs at the same time either commits before the check below (and blocks anonymization) or waits.
+  perform 1 from public.staff_members st
+    where st.salon_id = (select c.salon_id from public.customers c where c.id = p_customer_id)
+    order by st.id for update;
   select * into v_c from public.customers where id = p_customer_id for update;
   if not found then
     raise exception 'Stranka ne obstaja.' using errcode = 'SF404';
@@ -353,3 +493,10 @@ $$;
 -- ===========================================================================
 revoke all on function public._enqueue_notifications(uuid, text, text, boolean) from public, anon, authenticated, service_role;
 revoke all on function public._notification_channels(uuid) from public, anon, authenticated, service_role;
+revoke all on function public._sms_units_used(uuid, text, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.reserve_sms_units(uuid, uuid, integer) from public, anon, authenticated;
+revoke all on function public.record_delivery_event(text, text, timestamptz, text) from public, anon, authenticated;
+revoke all on function public.admin_notification_usage(uuid) from public, anon;
+grant execute on function public.reserve_sms_units(uuid, uuid, integer) to service_role;
+grant execute on function public.record_delivery_event(text, text, timestamptz, text) to service_role;
+grant execute on function public.admin_notification_usage(uuid) to authenticated;

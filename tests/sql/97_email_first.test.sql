@@ -72,7 +72,7 @@ select tests.ok(true, 'booking settings stay editable by the salon');
 reset role;
 
 -- ---------------------------------------------------------------- SMS enabled by the operator, with a monthly limit
-update public.salon_settings set sms_enabled = true, sms_monthly_limit = 3 where salon_id = (select v::uuid from tests.ctx where k = 'salonB');
+update public.salon_settings set sms_enabled = true, sms_monthly_limit = 4 where salon_id = (select v::uuid from tests.ctx where k = 'salonB');
 set role service_role;
 select tests.ok((public.public_salon('salon-petra')->>'smsNotifications')::boolean, 'public profile says: SMS');
 insert into tests.ctx select 'ef4', public.public_create_booking('salon-petra', (select v::uuid from tests.ctx where k = 'serviceB'),
@@ -85,9 +85,65 @@ select tests.ok((select count(*) = 2 from public.notification_outbox where chann
 select tests.ok((select count(*) filter (where channel = 'sms') = 0 and count(*) filter (where channel = 'email') = 2
                    from public.notification_outbox where appointment_id = (select (v::jsonb->>'id')::uuid from tests.ctx where k = 'ef5')),
   'monthly limit reached: no SMS, e-mail still sent');
-select tests.ok((select count(*) <= 3 from public.notification_outbox where channel = 'sms' and status <> 'cancelled'
-                  and salon_id = (select v::uuid from tests.ctx where k = 'salonB')), 'never more SMS than the limit');
+select tests.ok((select count(*) * 2 <= 4 from public.notification_outbox where channel = 'sms' and status <> 'cancelled'
+                  and salon_id = (select v::uuid from tests.ctx where k = 'salonB')), 'planned SMS parts (2 per message) stay within the limit');
 select tests.ok((select v::jsonb->'notifications' = '{"email": true, "sms": false}'::jsonb from tests.ctx where k = 'ef5'), 'result reflects the limit');
+
+-- ---------------------------------------------------------------- hard limit when sending (parts of multi-part SMS)
+-- simulate the worker: claim both SMS of ef4 and reserve their real part counts
+update public.notification_outbox set status = 'processing', claim_token = gen_random_uuid(), locked_at = now(), scheduled_at = now()
+ where channel = 'sms' and appointment_id = (select (v::jsonb->>'id')::uuid from tests.ctx where k = 'ef4');
+insert into tests.ctx select 'smsConf', id::text from public.notification_outbox where channel = 'sms' and template_key = 'booking_confirmed'
+  and appointment_id = (select (v::jsonb->>'id')::uuid from tests.ctx where k = 'ef4');
+insert into tests.ctx select 'smsRem', id::text from public.notification_outbox where channel = 'sms' and template_key = 'reminder'
+  and appointment_id = (select (v::jsonb->>'id')::uuid from tests.ctx where k = 'ef4');
+set role service_role;
+select tests.ok(public.reserve_sms_units((select v::uuid from tests.ctx where k = 'smsConf'),
+  (select claim_token from public.notification_outbox where id = (select v::uuid from tests.ctx where k = 'smsConf')), 3), 'reserve 3 parts (multi-part SMS)');
+select tests.ok(public.reserve_sms_units((select v::uuid from tests.ctx where k = 'smsConf'),
+  (select claim_token from public.notification_outbox where id = (select v::uuid from tests.ctx where k = 'smsConf')), 3), 'retry of the same row does not count again');
+select tests.ok(not public.reserve_sms_units((select v::uuid from tests.ctx where k = 'smsRem'),
+  (select claim_token from public.notification_outbox where id = (select v::uuid from tests.ctx where k = 'smsRem')), 2), '3 + 2 parts > limit 4: refused');
+select tests.ok(not public.reserve_sms_units((select v::uuid from tests.ctx where k = 'smsConf'), gen_random_uuid(), 1), 'foreign claim token: refused');
+reset role;
+select tests.ok((select status = 'cancelled' and error_message like 'sms_quota%' and sms_units is null
+                   from public.notification_outbox where id = (select v::uuid from tests.ctx where k = 'smsRem')), 'over-limit SMS cancelled, never sent');
+select tests.ok((select coalesce(sum(sms_units), 0) <= 4 from public.notification_outbox where salon_id = (select v::uuid from tests.ctx where k = 'salonB')
+                  and channel = 'sms'), 'reserved parts never exceed the limit');
+-- operator switches SMS off: a claimed SMS is not sent
+update public.salon_settings set sms_enabled = false where salon_id = (select v::uuid from tests.ctx where k = 'salonB');
+update public.notification_outbox set status = 'processing', claim_token = gen_random_uuid(), sms_units = null, error_message = null
+ where id = (select v::uuid from tests.ctx where k = 'smsRem');
+set role service_role;
+select tests.ok(not public.reserve_sms_units((select v::uuid from tests.ctx where k = 'smsRem'),
+  (select claim_token from public.notification_outbox where id = (select v::uuid from tests.ctx where k = 'smsRem')), 1), 'SMS switched off: refused');
+reset role;
+update public.salon_settings set sms_enabled = true where salon_id = (select v::uuid from tests.ctx where k = 'salonB');
+-- usage for the settings page
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
+select tests.ok((select (u->>'smsUnitsUsed')::int = 3 and (u->>'smsLimit')::int = 4 from (select public.admin_notification_usage((select v::uuid from tests.ctx where k = 'salonB')) u) x),
+  'usage: SMS parts used this month');
+select tests.expect_error($q$select public.admin_notification_usage((select v::uuid from tests.ctx where k = 'salonA'))$q$, 'SF403');
+reset role;
+
+-- ---------------------------------------------------------------- delivery status (provider webhook)
+update public.notification_outbox set status = 'sent', provider_message_id = 'resend-ef5', sent_at = now()
+ where channel = 'email' and template_key = 'booking_confirmed' and appointment_id = (select (v::jsonb->>'id')::uuid from tests.ctx where k = 'ef5');
+set role service_role;
+select tests.ok(public.record_delivery_event('resend-ef5', 'delivered', now(), null), 'delivered event recorded');
+select tests.ok(public.record_delivery_event('resend-ef5', 'delayed', now(), null), 'late "delayed" event accepted');
+select tests.ok(not public.record_delivery_event('unknown-id', 'delivered', now(), null), 'unknown message id ignored');
+select tests.ok(not public.record_delivery_event('resend-ef5', 'opened', now(), null), 'unknown status ignored');
+reset role;
+select tests.ok((select delivery_status = 'delivered' and delivered_at is not null from public.notification_outbox where provider_message_id = 'resend-ef5'),
+  'final "delivered" not overwritten by "delayed"');
+set role authenticated;
+set request.jwt.claim.sub = 'bbbbbbbb-0000-0000-0000-000000000002';
+select tests.expect_error($q$select public.record_delivery_event('resend-ef5', 'bounced')$q$, '42501');
+select tests.expect_error($q$select public.reserve_sms_units(gen_random_uuid(), gen_random_uuid(), 1)$q$, '42501');
+select tests.ok((select delivery_status = 'delivered' from public.notification_outbox where provider_message_id = 'resend-ef5'), 'salon sees the delivery status');
+reset role;
 
 -- manage page data: channels only, no addresses
 set role service_role;

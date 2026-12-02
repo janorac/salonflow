@@ -69,6 +69,7 @@ select tests.expect_error($q$select public._anonymize_customer(gen_random_uuid()
 reset role;
 set role authenticated;
 select tests.expect_error($q$select public.apply_data_retention()$q$, '42501');
+select tests.expect_error($q$select public.apply_data_retention(1, false)$q$, '42501');
 
 -- ---------------------------------------------------------------- export
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
@@ -117,6 +118,14 @@ set role authenticated;
 set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
 select tests.ok((public.admin_analytics((select v::uuid from tests.ctx where k = 'salonA'), (select v::date from tests.ctx where k = 'anDay'), (select v::date from tests.ctx where k = 'anDay'))->'totals'->>'revenueCents')::int = 2500,
   'statistics unchanged after anonymization');
+-- no new booking for the anonymized profile, by any path
+set role authenticated;
+set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001';
+select tests.expect_error($q$select public.admin_create_appointment((select v::uuid from tests.ctx where k = 'salonA'), (select v::uuid from tests.ctx where k = 'serviceA'),
+  (select v::uuid from tests.ctx where k = 'custG'),
+  (((now() at time zone 'Europe/Ljubljana')::date + 50 - (extract(isodow from (now() at time zone 'Europe/Ljubljana')::date + 50)::int - 2)) + time '15:30') at time zone 'Europe/Ljubljana',
+  'phone', null, 'gdpr-anon-booking', true)$q$, 'SF422');
+reset role;
 -- the same phone books again -> a new customer (the anonymized profile is not re-identified)
 reset role;
 set role service_role;
@@ -159,7 +168,13 @@ insert into public.audit_logs (salon_id, action, entity, created_at)
 values ((select v::uuid from tests.ctx where k = 'salonA'), 'test', 'old', now() - interval '40 months');
 
 set role service_role;
-insert into tests.ctx select 'ret', public.apply_data_retention()::text;
+insert into tests.ctx select 'dry', public.apply_data_retention()::text;
+reset role;
+select tests.ok((select (v::jsonb->>'dryRun')::boolean and (v::jsonb->>'customersAnonymized')::int >= 1 from tests.ctx where k = 'dry'), 'retention: dry-run by default, reports candidates');
+select tests.ok((select anonymized_at is null and email is not null from public.customers where id = (select v::uuid from tests.ctx where k = 'custOld')), 'retention dry-run: nothing changed');
+select tests.ok(exists (select 1 from public.audit_logs where action = 'test' and entity = 'old'), 'retention dry-run: audit kept');
+set role service_role;
+insert into tests.ctx select 'ret', public.apply_data_retention(500, false)::text;
 reset role;
 select tests.ok((select anonymized_at is not null and email is null from public.customers where id = (select v::uuid from tests.ctx where k = 'custOld')), 'retention: inactive customer anonymized');
 select tests.ok((select anonymized_at is null from public.customers where id = (select v::uuid from tests.ctx where k = 'custActive')), 'retention: customer with a recent visit kept');
@@ -171,7 +186,7 @@ select tests.ok(not exists (select 1 from public.notification_outbox where creat
 select tests.ok(not exists (select 1 from public.audit_logs where action = 'test' and entity = 'old'), 'retention: audit older than 36 months deleted');
 select tests.ok((select (v::jsonb->>'customersAnonymized')::int >= 1 from tests.ctx where k = 'ret'), 'retention: result counts');
 set role service_role;
-select tests.ok((public.apply_data_retention()->>'customersAnonymized')::int = 0, 'retention: second run is a no-op');
+select tests.ok((public.apply_data_retention(500, false)->>'customersAnonymized')::int = 0, 'retention: second run is a no-op');
 reset role;
 select tests.expect_error($q$update public.salon_settings set retention_months = 6 where salon_id = (select v::uuid from tests.ctx where k = 'salonA')$q$, '23514');
 

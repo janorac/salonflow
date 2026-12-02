@@ -7,7 +7,8 @@ import { localDateOf } from "@/lib/availability";
 import type { CalendarAppointment, CalendarView } from "@/lib/calendar";
 import { calendarHref } from "@/lib/calendar/params";
 import { centsToInput } from "@/lib/validation/money";
-import { formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
+import { formatDateTime, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
+import { notificationState, STATE_LABELS, TEMPLATE_LABELS, type NotificationRow } from "@/lib/admin/notifications";
 import { customerName } from "./appointment-card";
 import { CancelForm, CompleteForm, EditAppointmentForm, type ServiceOption } from "./appointment-forms";
 
@@ -39,6 +40,7 @@ export function AppointmentPanel({
   date,
   edit,
   now,
+  notifications = [],
 }: {
   appointment: CalendarAppointment;
   timezone: string;
@@ -47,6 +49,8 @@ export function AppointmentPanel({
   date: string;
   edit: boolean;
   now: Date;
+  /** owner/manager only; empty for other roles */
+  notifications?: NotificationRow[];
 }) {
   const closeHref = calendarHref({ view, date });
   const apptDate = localDateOf(Date.parse(a.startAt), timezone);
@@ -112,6 +116,25 @@ export function AppointmentPanel({
         ) : null}
       </dl>
       <Link href={`/customers/${a.customer.id}`} className="mt-3 inline-block text-sm font-medium text-accent">Odpri profil stranke →</Link>
+
+      {notifications.length ? (
+        <div className="mt-4 border-t border-line pt-4" data-testid="appointment-notifications">
+          <h3 className="mb-2 text-sm font-medium text-ink-muted">Obvestila stranki</h3>
+          <ul className="space-y-1.5 text-sm">
+            {notifications.map((n, i) => {
+              const state = notificationState(n);
+              return (
+                <li key={i} className="flex items-center justify-between gap-3">
+                  <span>{TEMPLATE_LABELS[n.template_key] ?? n.template_key} · {n.channel === "email" ? "e-pošta" : "SMS"}</span>
+                  <Badge tone={state === "delivered" || state === "sent" ? "accent" : state === "failed" ? "danger" : "neutral"}>
+                    {STATE_LABELS[state]}{state === "queued" && Date.parse(n.scheduled_at) > now.getTime() + 60_000 ? ` (${formatDateTime(n.scheduled_at, timezone)})` : ""}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
 
       {active ? (
         <div className="mt-5 space-y-3 border-t border-line pt-5">

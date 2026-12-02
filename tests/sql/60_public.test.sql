@@ -25,14 +25,15 @@ select tests.ok((public.public_find_booking_by_key('salon-marko', 'pub:test-key-
   'public replay lookup finds the booking');
 select tests.ok(public.public_find_booking_by_key('salon-marko', 'api-key-1') is null, 'admin keys are never found by the public lookup');
 select tests.ok(public.public_find_booking_by_key('salon-petra', 'pub:test-key-1') is null, 'lookup is scoped to the salon slug');
-select tests.ok(not (public.public_find_booking_by_key('salon-marko', 'pub:test-key-1')::text ~ 'Petra|Javna|444|@'),
+-- (id and timestamps excluded: a random UUID may contain '444')
+select tests.ok(not ((public.public_find_booking_by_key('salon-marko', 'pub:test-key-1') - 'id' - 'startAt' - 'serviceEndAt')::text ~ 'Petra|Javna|444|@'),
   'replay lookup returns no personal data');
 
 -- token -> booking details without personal data
 select tests.ok((select (b->>'serviceName') = 'Moško striženje' and (b->>'canCancel') = 'true' and (b->>'status') = 'confirmed'
   and (b->>'salonSlug') = 'salon-marko'
   from (select public.public_booking_by_token((select v from tests.ctx where k = 'pubToken')) b) x), 'token shows the booking');
-select tests.ok(not (public.public_booking_by_token((select v from tests.ctx where k = 'pubToken'))::text ~ 'Petra|Javna|444|petra@|customer'),
+select tests.ok(not ((public.public_booking_by_token((select v from tests.ctx where k = 'pubToken')) - 'calendarUid' - 'startAt' - 'serviceEndAt')::text ~ 'Petra|Javna|444|petra@|customer'),
   'token view contains no customer data');
 select tests.ok(public.public_booking_by_token(repeat('0', 64)) is null and public.public_booking_by_token('short') is null
   and public.public_booking_by_token(null) is null, 'unknown/short/null token returns nothing');

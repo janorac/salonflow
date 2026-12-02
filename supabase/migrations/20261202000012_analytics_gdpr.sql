@@ -64,6 +64,23 @@ drop trigger if exists customers_guard_anonymized_insert on public.customers;
 create trigger customers_guard_anonymized_insert before insert on public.customers
   for each row execute function public._guard_customer_anonymized_insert();
 
+-- no new booking for an anonymized profile (whichever path tries it)
+create or replace function public._guard_appointment_customer_active()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if exists (select 1 from public.customers c where c.id = new.customer_id and c.anonymized_at is not null) then
+    raise exception 'Podatki te stranke so bili odstranjeni. Ustvarite novo stranko.' using errcode = 'SF422';
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists appointments_guard_customer_active on public.appointments;
+create trigger appointments_guard_customer_active before insert on public.appointments
+  for each row execute function public._guard_appointment_customer_active();
+
 -- ===========================================================================
 -- 3. Statistics (owner / manager). One query per figure, all filtered by salon,
 --    local dates in the salon's time zone, range ≤ 366 days.
@@ -216,6 +233,11 @@ as $$
 declare
   v_c public.customers;
 begin
+  -- Same lock order as every booking function (staff row first): a booking for this customer that
+  -- runs at the same time either commits before the check below (and blocks anonymization) or waits.
+  perform 1 from public.staff_members st
+    where st.salon_id = (select c.salon_id from public.customers c where c.id = p_customer_id)
+    order by st.id for update;
   select * into v_c from public.customers where id = p_customer_id for update;
   if not found then
     raise exception 'Stranka ne obstaja.' using errcode = 'SF404';
@@ -268,13 +290,14 @@ end;
 $$;
 
 -- ===========================================================================
--- 6. Retention (service_role; daily cron). Batch-limited, idempotent.
---    * customers without any appointment/visit in the last retention_months (and
---      no future booking) are anonymized;
+-- 6. Retention (service_role; daily cron). Batch-limited, idempotent. DRY-RUN BY DEFAULT:
+--    p_dry_run = true only counts what would happen; nothing is changed.
+--    * customers without any appointment (past or future) in the last retention_months are
+--      anonymized – appointments, visits and prices stay (accounting / statistics);
 --    * notification contents (recipient, payload) older than 90 days are removed;
 --    * audit log entries older than 36 months and stale rate-limit buckets are deleted.
 -- ===========================================================================
-create or replace function public.apply_data_retention(p_batch integer default 500)
+create or replace function public.apply_data_retention(p_batch integer default 500, p_dry_run boolean default true)
 returns jsonb
 language plpgsql
 security definer
@@ -286,7 +309,29 @@ declare
   v_outbox integer;
   v_audit integer;
   v_buckets integer;
+  v_limit integer := greatest(1, least(coalesce(p_batch, 500), 5000));
 begin
+  if p_dry_run then
+    select count(*) into v_customers from (
+      select 1
+        from public.customers c
+        join public.salon_settings st on st.salon_id = c.salon_id
+       where c.anonymized_at is null
+         and c.created_at < now() - make_interval(months => st.retention_months)
+         and not exists (select 1 from public.appointments a
+                          where a.customer_id = c.id
+                            and (a.start_at > now() - make_interval(months => st.retention_months)
+                                 or a.created_at > now() - make_interval(months => st.retention_months)))
+       limit v_limit) x;
+    select count(*) into v_outbox from public.notification_outbox
+     where created_at < now() - interval '90 days' and status in ('sent', 'failed', 'cancelled')
+       and recipient not in ('odstranjeno', 'anonimizirano');
+    select count(*) into v_audit from public.audit_logs where created_at < now() - interval '36 months';
+    select count(*) into v_buckets from public.rate_limit_buckets where window_start < now() - interval '2 days';
+    return jsonb_build_object('dryRun', true, 'customersAnonymized', v_customers, 'notificationsCleared', v_outbox,
+                              'auditDeleted', v_audit, 'rateLimitDeleted', v_buckets);
+  end if;
+
   for v_customer in
     select c.id
       from public.customers c
@@ -298,11 +343,15 @@ begin
                           and (a.start_at > now() - make_interval(months => st.retention_months)
                                or a.created_at > now() - make_interval(months => st.retention_months)))
      order by c.created_at
-     limit greatest(1, least(p_batch, 5000))
+     limit v_limit
   loop
-    if public._anonymize_customer(v_customer, null, 'retention') then
-      v_customers := v_customers + 1;
-    end if;
+    begin
+      if public._anonymize_customer(v_customer, null, 'retention') then
+        v_customers := v_customers + 1;
+      end if;
+    exception when sqlstate 'SF422' then
+      null; -- got a new booking meanwhile: keep
+    end;
   end loop;
 
   update public.notification_outbox
@@ -318,7 +367,7 @@ begin
   delete from public.rate_limit_buckets where window_start < now() - interval '2 days';
   get diagnostics v_buckets = row_count;
 
-  return jsonb_build_object('customersAnonymized', v_customers, 'notificationsCleared', v_outbox,
+  return jsonb_build_object('dryRun', false, 'customersAnonymized', v_customers, 'notificationsCleared', v_outbox,
                             'auditDeleted', v_audit, 'rateLimitDeleted', v_buckets);
 end;
 $$;
@@ -330,10 +379,11 @@ revoke all on function public.admin_analytics(uuid, date, date) from public, ano
 revoke all on function public.admin_export_customer(uuid) from public, anon;
 revoke all on function public.admin_anonymize_customer(uuid) from public, anon;
 revoke all on function public._anonymize_customer(uuid, uuid, text) from public, anon, authenticated, service_role;
-revoke all on function public.apply_data_retention(integer) from public, anon, authenticated;
+revoke all on function public.apply_data_retention(integer, boolean) from public, anon, authenticated;
 revoke all on function public._guard_customer_anonymized() from public, anon, authenticated;
 revoke all on function public._guard_customer_anonymized_insert() from public, anon, authenticated;
+revoke all on function public._guard_appointment_customer_active() from public, anon, authenticated;
 grant execute on function public.admin_analytics(uuid, date, date) to authenticated;
 grant execute on function public.admin_export_customer(uuid) to authenticated;
 grant execute on function public.admin_anonymize_customer(uuid) to authenticated;
-grant execute on function public.apply_data_retention(integer) to service_role;
+grant execute on function public.apply_data_retention(integer, boolean) to service_role;

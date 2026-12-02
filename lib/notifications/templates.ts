@@ -33,6 +33,22 @@ export function toGsmAscii(text: string): string {
   return text.replace(/[čČšŠžŽćĆđĐ–—…„“”]/g, (c) => map[c] ?? c).normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
+const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+const GSM7_EXTENDED = /[\^{}\\[~\]|€]/g;
+
+/**
+ * Billing parts of an SMS (what the provider charges): GSM-7 160 chars (153 per part when split,
+ * extension characters count twice), otherwise UCS-2 70 (67 per part).
+ */
+export function smsParts(text: string): number {
+  if (GSM7.test(text)) {
+    const len = text.length + (text.match(GSM7_EXTENDED)?.length ?? 0);
+    return len <= 160 ? 1 : Math.ceil(len / 153);
+  }
+  const len = [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0xffff ? 2 : 1), 0);
+  return len <= 70 ? 1 : Math.ceil(len / 67);
+}
+
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }

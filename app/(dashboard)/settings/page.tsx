@@ -2,6 +2,7 @@ import { Mail, MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Card, CardTitle } from "@/components/ui/card";
+import { getNotificationUsage } from "@/lib/admin/notifications";
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { BookingLink, BookingSettingsForm, RetentionForm, SalonProfileForm } from "./settings-forms";
@@ -17,6 +18,7 @@ export default async function SettingsPage() {
       .select("min_notice_minutes, max_advance_days, slot_interval_minutes, reminder_hours_before, booking_page_enabled, privacy_notice, retention_months, sms_enabled, sms_monthly_limit")
       .eq("salon_id", salon.salonId).single(),
   ]);
+  const usage = canManage(salon.role) ? await getNotificationUsage(supabase, salon.salonId) : null;
   if (!s || !st) throw new Error("Napaka pri branju nastavitev.");
 
   const h = await headers();
@@ -65,6 +67,12 @@ export default async function SettingsPage() {
               <span className="block text-sm text-ink-muted">
                 Potrditev, opomnik pred terminom ({st.reminder_hours_before} h), sprememba in odpoved. Stranka lahko termin doda v svoj koledar.
               </span>
+              {usage ? (
+                <span className="mt-1 block text-sm text-ink-muted" data-testid="email-usage">
+                  Ta mesec: {usage.email.delivered} dostavljenih, {usage.email.sent} poslanih, {usage.email.queued} v čakalni vrsti
+                  {usage.email.failed ? `, ${usage.email.failed} ni dostavljenih` : ""}.
+                </span>
+              ) : null}
             </span>
           </li>
           <li className="flex items-start gap-3 py-3">
@@ -74,6 +82,11 @@ export default async function SettingsPage() {
               <span className="block text-sm text-ink-muted">
                 SMS sporočila so plačljiva in se vklopijo po dogovoru. Ko je mesečna meja dosežena, stranke prejmejo samo e-pošto.
               </span>
+              {usage && usage.smsEnabled ? (
+                <span className="mt-1 block text-sm text-ink-muted" data-testid="sms-usage">
+                  Ta mesec porabljenih {usage.smsUnitsUsed} od {usage.smsLimit} delov SMS ({usage.smsMessagesSent} sporočil).
+                </span>
+              ) : null}
             </span>
           </li>
         </ul>

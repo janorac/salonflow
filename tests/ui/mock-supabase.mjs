@@ -337,6 +337,12 @@ Object.assign(dynamicRpc, {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
     return { data: due.map(({ scheduledAt, ...r }) => r) };
   },
+  reserve_sms_units: (b) => {
+    const r = outbox.find((x) => x.id === b.p_id && x.status === "processing" && x.claim_token === b.p_claim_token);
+    if (!r) return { data: false };
+    r.sms_units = r.sms_units ?? b.p_units;
+    return { data: true };
+  },
   mark_notification_sent: (b) => {
     const r = outbox.find((x) => x.id === b.p_id && x.status === "processing" && x.claim_token === b.p_claim_token);
     if (!r) return { data: false };

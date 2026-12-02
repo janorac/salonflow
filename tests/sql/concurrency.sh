@@ -113,3 +113,35 @@ if [ "$BOOKED" = "0" ] && [ "$CLOSED" = "1" ] && echo "$RES" | grep -q "Urnik se
 else
   echo "FAILED: schedule race -> booked=$BOOKED closed=$CLOSED result=$RES"; exit 1
 fi
+
+# Anonymization racing a new booking for the same customer (GDPR):
+# (a) the booking transaction holds the staff lock and commits a future booking -> the anonymization
+#     waits, then sees the booking and is refused; nothing is anonymized.
+CUST=$($PSQL -c "insert into public.customers (salon_id, first_name, phone, phone_normalized, email) values ('$SALON', 'Dirka', '041 777 002', '+38641777002', 'dirka@example.si') returning id")
+# a Wednesday ~33 days ahead (inside default opening hours, so the public booking is allowed)
+SLOT2=$($PSQL -c "select (((now() at time zone 'Europe/Ljubljana')::date + 33 - (extract(isodow from (now() at time zone 'Europe/Ljubljana')::date + 33)::int - 3)) + time '11:00') at time zone 'Europe/Ljubljana'")
+$PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001'; select public.admin_create_appointment('$SALON', '$SERVICE', '$CUST', '$SLOT2', 'phone', null, 'race-anon-1', true); select pg_sleep(1.5); commit;" >/dev/null 2>&1 &
+sleep 0.4
+RES=$($PSQL -c "set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001'; select public.admin_anonymize_customer('$CUST');" 2>&1)
+wait
+ANON=$($PSQL -c "select count(*) from public.customers where id = '$CUST' and anonymized_at is not null")
+if [ "$ANON" = "0" ] && echo "$RES" | grep -q "prihodnje termine"; then
+  echo "ok - anonymization racing a new booking waits and is refused (customer keeps the booking and contact)"
+else
+  echo "FAILED: anonymize race (a) -> anonymized=$ANON result=$RES"; exit 1
+fi
+# (b) the anonymization commits first -> a public booking with the old phone number waits, then
+#     creates a NEW profile; the anonymized profile gets no booking and no personal data back.
+$PSQL -c "set role authenticated; set request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001'; select public.admin_cancel_appointment((select id from public.appointments where idempotency_key = 'race-anon-1'), false);" >/dev/null
+$PSQL -c "begin; set local role authenticated; set local request.jwt.claim.sub = 'aaaaaaaa-0000-0000-0000-000000000001'; select public.admin_anonymize_customer('$CUST'); select pg_sleep(1.5); commit;" >/dev/null 2>&1 &
+sleep 0.4
+RESB=$($PSQL -c "set role service_role; select public.public_create_booking('salon-marko', '$SERVICE', '$SLOT2', 'Dirka', 'Nova', '041 777 002', '+38641777002', null, null, false, 'pub:race-anon-2')->>'id';" 2>&1)
+wait
+OLD=$($PSQL -c "select count(*) from public.customers where id = '$CUST' and anonymized_at is not null and phone_normalized is null and email is null")
+NEWC=$($PSQL -c "select count(*) from public.appointments a where a.idempotency_key = 'pub:race-anon-2' and a.customer_id <> '$CUST'")
+if [ "$OLD" = "1" ] && [ "$NEWC" = "1" ]; then
+  echo "ok - booking racing an anonymization waits and creates a new profile (anonymized data stays removed)"
+else
+  DBG=$($PSQL -c "select a.customer_id = '$CUST', c.first_name, c.anonymized_at, a.created_at from public.appointments a join public.customers c on c.id = a.customer_id where a.idempotency_key = 'pub:race-anon-2'")
+  echo "FAILED: anonymize race (b) -> anonymized=$OLD new_profile_booking=$NEWC result=$RESB debug=$DBG"; exit 1
+fi

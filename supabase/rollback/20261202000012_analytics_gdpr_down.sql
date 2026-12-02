@@ -1,13 +1,15 @@
 -- Rollback of 20261202000012_analytics_gdpr.sql (staging only, with the owner's approval).
 -- NOTE: anonymization already performed cannot be undone (the data is gone); this only removes the
 -- new functions, triggers, columns and indexes. Dropping anonymized_at loses the marker, not data.
-drop function if exists public.apply_data_retention(integer);
+drop function if exists public.apply_data_retention(integer, boolean);
 drop function if exists public.admin_anonymize_customer(uuid);
 drop function if exists public._anonymize_customer(uuid, uuid, text);
 drop function if exists public.admin_export_customer(uuid);
 drop function if exists public.admin_analytics(uuid, date, date);
 drop trigger if exists customers_guard_anonymized on public.customers;
 drop trigger if exists customers_guard_anonymized_insert on public.customers;
+drop trigger if exists appointments_guard_customer_active on public.appointments;
+drop function if exists public._guard_appointment_customer_active();
 drop function if exists public._guard_customer_anonymized();
 drop function if exists public._guard_customer_anonymized_insert();
 alter table public.salon_settings drop column if exists retention_months;
