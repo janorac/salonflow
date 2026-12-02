@@ -7,7 +7,7 @@ import { Card, CardTitle } from "@/components/ui/card";
 import { Badge, EmptyState, LinkButton, PageHeader } from "@/components/ui/controls";
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
-import { formatDateTime, formatPrice, pluralSl, STATUS_LABELS, type AppointmentStatus } from "@/lib/utils/format";
+import { formatDateTime, formatPhone, formatPrice, pluralSl, STATUS_LABELS, type AppointmentStatus } from "@/lib/utils/format";
 import { ActionForm } from "@/components/ui/action-form";
 import { anonymizeCustomer, deleteCustomer } from "../actions";
 import { CustomerForm } from "../customer-form";
@@ -69,7 +69,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         }
         description={
           <span className="flex flex-wrap gap-x-5 gap-y-1">
-            {c.phone ? <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1.5 hover:text-ink"><Phone className="size-4" aria-hidden />{c.phone}</a> : null}
+            {c.phone ? <a href={`tel:${c.phone}`} className="inline-flex items-center gap-1.5 hover:text-ink"><Phone className="size-4" aria-hidden />{formatPhone(c.phone)}</a> : null}
             {c.email ? <a href={`mailto:${c.email}`} className="inline-flex items-center gap-1.5 hover:text-ink"><Mail className="size-4" aria-hidden />{c.email}</a> : null}
           </span>
         }

@@ -7,7 +7,7 @@ import { localDateOf } from "@/lib/availability";
 import type { CalendarAppointment, CalendarView } from "@/lib/calendar";
 import { calendarHref } from "@/lib/calendar/params";
 import { centsToInput } from "@/lib/validation/money";
-import { formatDateTime, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
+import { formatDateTime, formatPhone, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
 import { notificationState, STATE_LABELS, TEMPLATE_LABELS, type NotificationRow } from "@/lib/admin/notifications";
 import { customerName } from "./appointment-card";
 import { CancelForm, CompleteForm, EditAppointmentForm, type ServiceOption } from "./appointment-forms";
@@ -105,7 +105,7 @@ export function AppointmentPanel({
         {a.customer.phone ? (
           <div>
             <dt className="text-sm text-ink-muted">Telefon</dt>
-            <dd><a href={`tel:${a.customer.phone}`} className="inline-flex items-center gap-1.5 font-medium text-accent"><Phone className="size-4" aria-hidden />{a.customer.phone}</a></dd>
+            <dd><a href={`tel:${a.customer.phone}`} className="inline-flex items-center gap-1.5 font-medium text-accent"><Phone className="size-4" aria-hidden />{formatPhone(a.customer.phone)}</a></dd>
           </div>
         ) : null}
         {a.note ? (
