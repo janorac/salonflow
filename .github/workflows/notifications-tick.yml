@@ -1,0 +1,36 @@
+# Calls the notification worker every 10 minutes so reminders go out on time
+# (Vercel Hobby allows only one cron run per day).
+# Repository secrets: APP_URL (e.g. https://saloncic.si), CRON_SECRET (same value as in Vercel).
+# Optional: VERCEL_PROTECTION_BYPASS when APP_URL is a protected Preview deployment.
+# Runs only when APP_URL and CRON_SECRET exist. GitHub may delay scheduled runs by a few minutes
+# and pauses schedules in repositories without commits for 60 days.
+name: notifications-tick
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch: {}
+permissions: {}
+concurrency:
+  group: notifications-tick
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      APP_URL: ${{ secrets.APP_URL }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      BYPASS: ${{ secrets.VERCEL_PROTECTION_BYPASS }}
+    steps:
+      - name: Run notification worker
+        run: |
+          if [ -z "$APP_URL" ] || [ -z "$CRON_SECRET" ]; then echo "Not configured – skipped."; exit 0; fi
+          extra=()
+          if [ -n "$BYPASS" ]; then extra=(-H "x-vercel-protection-bypass: $BYPASS"); fi
+          status=$(curl -sS -o /tmp/out.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer $CRON_SECRET" "${extra[@]}" \
+            "${APP_URL%/}/api/cron/notifications")
+          echo "HTTP $status"
+          # The response contains only counters (no personal data).
+          cat /tmp/out.json; echo
+          [ "$status" = "200" ]

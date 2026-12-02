@@ -90,10 +90,10 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
 
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-page-title">Koledar</h1>
-          <div className="flex items-center rounded-control border border-line bg-surface">
+      {/* Phone: title + "Nova" on the first row, navigation and view switch on the second. */}
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-3">
+          <h1 className="order-1 mr-2 text-page-title">Koledar</h1>
+          <div className="order-3 flex items-center rounded-control border border-line bg-surface sm:order-2">
             <Link href={calendarHref({ view: p.view, date: shiftDate(p.view, p.date, -1) })} scroll={false}
               aria-label={p.view === "day" ? "Prejšnji dan" : "Prejšnji teden"} className="flex size-12 items-center justify-center rounded-l-control hover:bg-canvas">
               <ChevronLeft className="size-5" aria-hidden />
@@ -106,7 +106,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
               <ChevronRight className="size-5" aria-hidden />
             </Link>
           </div>
-          <div className="flex rounded-control border border-line bg-surface p-1" role="group" aria-label="Pogled">
+          <div className="order-3 flex rounded-control border border-line bg-surface p-1 sm:order-2" role="group" aria-label="Pogled">
             {(["day", "week"] as const).map((v) => (
               <Link key={v} href={calendarHref({ view: v, date: p.date })} scroll={false} aria-current={p.view === v ? "page" : undefined}
                 className={cn("flex h-10 items-center rounded-lg px-4 text-sm font-medium", p.view === v ? "bg-accent-soft text-accent" : "text-ink-muted hover:text-ink")}>
@@ -114,15 +114,14 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
               </Link>
             ))}
           </div>
-        </div>
-        <div className="flex w-full items-center justify-between gap-4 sm:w-auto">
-          <CalendarLive salonId={salon.salonId} />
-          <LinkButton href={`${calendarHref({ view: p.view, date: p.date })}&new=now`} scroll={false} size="lg" className="whitespace-nowrap">
+          <LinkButton href={`${calendarHref({ view: p.view, date: p.date })}&new=now`} scroll={false} size="lg" className="order-2 ml-auto whitespace-nowrap sm:order-3">
             <Plus aria-hidden /> Nova<span className="hidden sm:inline"> rezervacija</span>
           </LinkButton>
-        </div>
       </header>
-      <p className="text-ink-muted first-letter:uppercase">{rangeTitle(days)}</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-ink-muted first-letter:uppercase">{rangeTitle(days)}</p>
+        <CalendarLive salonId={salon.salonId} />
+      </div>
 
       <div className={cn("grid gap-4", panelOpen && "lg:grid-cols-[minmax(0,1fr)_24rem]")}>
         {panel ? <div className="lg:order-2">{panel}</div> : null}

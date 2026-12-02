@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { requireSalon } from "@/lib/auth/session";
 import { customerSearchFilters } from "@/lib/customers/search";
 import { createClient } from "@/lib/supabase/server";
-import { pluralSl } from "@/lib/utils/format";
+import { formatPhone, pluralSl } from "@/lib/utils/format";
 
 export const metadata: Metadata = { title: "Stranke" };
 
@@ -60,7 +60,7 @@ export default async function CustomersPage({ searchParams }: PageProps<"/custom
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{`${c.first_name} ${c.last_name}`.trim()}</span>
-                    <span className="block truncate text-sm text-ink-muted">{c.phone ?? c.email ?? "brez kontakta"}</span>
+                    <span className="block truncate text-sm text-ink-muted">{c.phone ? formatPhone(c.phone) : c.email ?? "brez kontakta"}</span>
                   </span>
                   <ChevronRight className="size-5 text-ink-muted" aria-hidden />
                 </Link>

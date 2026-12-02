@@ -69,13 +69,13 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 6. Upravljanje članov salona (vabila, vloge) ni implementirano.
 7. Ni davčne blagajne ali izdajanja računov – Salončić ni blagajniški sistem.
 8. Obvestila po e-pošti brez lastne domene ne delujejo (Resend zahteva potrjeno domeno).
-9. Telefonska številka se shrani tako, kot jo vpiše stranka (prikaz npr. »040000201«); normalizirana oblika se uporablja za iskanje in pošiljanje.
-10. Glava koledarja na telefonu zavzame precej višine (uporabno, a ne optimalno).
+9. ~~Prikaz telefonske številke~~ – zdaj »040 000 301« (`formatPhone`); shranjena ostane vpisana in normalizirana oblika.
+10. ~~Visoka glava koledarja na telefonu~~ – zdaj dve vrstici.
 11. Vercel Hobby (če je to vaš paket) ne dovoli cron opravila vsako minuto in ni namenjen komercialni rabi – glej stroške.
 
 ## Infrastruktura
 
-- **Cron:** `vercel.json` ima dnevna urnika (obvestila 05:17 UTC, vzdrževanje 02:43 UTC) – združljivo s paketom Hobby. Potrditve, spremembe in odpovedi gredo takoj; **opomnik 24 h prej pa z dnevnim cronom ni točen**. Pred pilotom: Vercel Pro in urnik `* * * * *` (ali `*/5`), ali razporejevalnik v Supabase (`pg_cron` + `pg_net`, zahteva migracijo in vašo odobritev).
+- **Cron:** paket Vercel je **Hobby** (vsakominutni cron je bil 26. 11. zavrnjen), zato `vercel.json` ostaja dnevni (obvestila 05:17 UTC, vzdrževanje 02:43 UTC). Za točne opomnike je dodan brezplačen GitHub Actions razporejevalnik `.github/workflows/notifications-tick.yml` (vsakih 10 min kliče `/api/cron/notifications` s `CRON_SECRET`; repozitorij je javen, zato brez stroška). Vklopi se, ko v GitHubu nastavite skrivnosti `APP_URL` in `CRON_SECRET`. GitHub lahko zažene nekaj minut pozneje – opomnik 24 h prej je zato točen na ±15 min. Na Vercel Pro ga lahko zamenja urnik `* * * * *`.
 - **Produkcija:** namestitve veje `main` v okolju Production nimajo spremenljivk in baze – stran ne deluje, a tudi ne more poškodovati podatkov. Pred prvo produkcijsko bazo je treba izvesti vse migracije 1–13 v vrstnem redu, nato šele nastaviti spremenljivke (koda zahteva migracijo 13).
 - **Varnostne kopije:** `scripts/db-backup.sh` / `db-restore.sh` + GitHub Action (vsako noč, šifrirano, 14 dni); obnova lokalno preizkušena. Ni vklopljeno, dokler ne nastavite skrivnosti.
 - **Napake in spremljanje:** logi Vercel, `/api/health` (200/503) za zunanji monitor; obvestila z napako vidna pri terminu.
@@ -107,7 +107,7 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 - [ ] Ločen pilotni Supabase projekt (ločena odobritev) + Auth URL/Redirect URLs + potrditev e-pošte.
 - [ ] Resend: domena, DNS, API ključ, webhook (`RESEND_SETUP.md`).
 - [ ] Vercel: `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NOTIFICATIONS_SEND_IMMEDIATELY`; za produkcijo vse spremenljivke tudi v okolju Production; `RETENTION_MODE` ostane `dry-run`, dokler ne potrdite.
-- [ ] GitHub: `DATABASE_URL`, `BACKUP_PASSPHRASE` (`BACKUP_RESTORE.md`).
+- [ ] GitHub: `DATABASE_URL`, `BACKUP_PASSPHRASE` (`BACKUP_RESTORE.md`); `APP_URL`, `CRON_SECRET` (opomniki, `NOTIFICATIONS.md`).
 - [ ] Domena (npr. `saloncic.si`) in povezava z Vercel.
 - [ ] Zunanji monitor (npr. UptimeRobot, brezplačno) na `https://<domena>/api/health`.
 

@@ -41,3 +41,25 @@ export function formatDuration(minutes: number): string {
   if (h === 0) return `${rest} min`;
   return rest === 0 ? `${h} h` : `${h} h ${rest} min`;
 }
+
+/**
+ * Display form of a phone number as typed by a customer. Slovenian numbers are
+ * shown in national grouping ("040 000 301", "01 234 56 78"); anything else is
+ * returned trimmed and unchanged. Display only — storage and lookup use the
+ * normalized E.164 value.
+ */
+export function formatPhone(raw: string | null | undefined): string {
+  const value = (raw ?? "").trim();
+  if (!value) return "";
+  if (/[^\d\s+()./-]/.test(value)) return value;
+  let digits = value.replace(/\D/g, "");
+  if (value.startsWith("+386")) digits = "0" + digits.slice(3);
+  else if (digits.startsWith("00386")) digits = "0" + digits.slice(5);
+  else if (value.startsWith("+") || digits.startsWith("00")) return value;
+  if (!/^0[1-9]\d{7}$/.test(digits)) return value;
+  // Single-digit area codes (01–05, 07) are landlines; the rest are mobile/other 3-digit prefixes.
+  if (/^0[1-57]/.test(digits) && !/^0(30|31|40|41|51|59|64|65|68|69|70|71)/.test(digits)) {
+    return `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5, 7)} ${digits.slice(7)}`;
+  }
+  return `${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+}

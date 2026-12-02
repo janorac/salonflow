@@ -17,7 +17,7 @@ import { SubmitButton } from "@/components/ui/submit-button";
 import { TimeSelect } from "@/components/ui/time-select";
 import type { FormState } from "@/lib/actions/form-state";
 import { cn } from "@/lib/utils/cn";
-import { formatPrice } from "@/lib/utils/format";
+import { formatPhone, formatPrice } from "@/lib/utils/format";
 
 export interface ServiceOption {
   id: string;
@@ -91,7 +91,7 @@ function CustomerPicker({
           <div className="flex items-center justify-between gap-3 rounded-control border border-accent bg-accent-soft/60 px-4 py-3">
             <span>
               <span className="block font-medium">{selected.name}</span>
-              {selected.phone ? <span className="block text-sm text-ink-muted">{selected.phone}</span> : null}
+              {selected.phone ? <span className="block text-sm text-ink-muted">{formatPhone(selected.phone)}</span> : null}
             </span>
             <Button variant="ghost" size="sm" onClick={() => setSelected(null)} aria-label="Zamenjaj stranko"><X aria-hidden /></Button>
           </div>
@@ -118,7 +118,7 @@ function CustomerPicker({
                   <li key={c.id}>
                     <button type="button" onClick={() => setSelected(c)} className="flex min-h-12 w-full items-center justify-between gap-3 px-4 py-2 text-left hover:bg-canvas">
                       <span className="font-medium">{c.name}</span>
-                      <span className="text-sm text-ink-muted">{c.phone}</span>
+                      <span className="text-sm text-ink-muted">{formatPhone(c.phone)}</span>
                     </button>
                   </li>
                 ))}
