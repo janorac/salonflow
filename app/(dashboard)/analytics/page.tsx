@@ -15,7 +15,7 @@ const shortDate = (d: string) => {
   const [y, m, day] = d.split("-").map(Number);
   return `${day}. ${m}. ${y}`;
 };
-const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : "—");
+const pct = (part: number, whole: number) => (whole > 0 ? `${Math.round((part / whole) * 100)} %` : null);
 
 export default async function AnalyticsPage({ searchParams }: PageProps<"/analytics">) {
   const ctx = await getAdminContext();
@@ -41,10 +41,10 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
   const tiles = [
     { label: "Obiski", value: String(totals.visits), hint: `${pluralSl(totals.booked, ["rezervacija", "rezervaciji", "rezervacije", "rezervacij"])}`, icon: CalendarCheck },
     { label: "Prihodek", value: formatPrice(totals.revenueCents), hint: totals.visits ? `povprečno ${formatPrice(Math.round(totals.revenueCents / totals.visits))} na obisk` : "zaključeni obiski", icon: Euro },
-    { label: "Odpovedi", value: String(totals.cancelled), hint: `${pct(totals.cancelled, totals.booked + totals.cancelled)} vseh rezervacij`, icon: XCircle },
-    { label: "Neprihodi", value: String(totals.noShow), hint: `${pct(totals.noShow, finished)} preteklih terminov`, icon: UserX },
+    { label: "Odpovedi", value: String(totals.cancelled), hint: pct(totals.cancelled, totals.booked + totals.cancelled) ? `${pct(totals.cancelled, totals.booked + totals.cancelled)} vseh rezervacij` : "ni rezervacij", icon: XCircle },
+    { label: "Neprihodi", value: String(totals.noShow), hint: pct(totals.noShow, finished) ? `${pct(totals.noShow, finished)} preteklih terminov` : "ni preteklih terminov", icon: UserX },
     { label: "Povprečno trajanje", value: totals.avgActualMinutes ? `${totals.avgActualMinutes} min` : "—", hint: "dejansko, pri zaključenih", icon: Clock },
-    { label: "Spletne rezervacije", value: String(totals.online), hint: pct(totals.online, totals.booked), icon: Globe },
+    { label: "Spletne rezervacije", value: String(totals.online), hint: pct(totals.online, totals.booked) ? `${pct(totals.online, totals.booked)} rezervacij` : "ni rezervacij", icon: Globe },
     { label: "Nove stranke", value: String(totals.newCustomers), hint: "dodane v obdobju", icon: UserPlus },
   ];
 
@@ -68,10 +68,10 @@ export default async function AnalyticsPage({ searchParams }: PageProps<"/analyt
         ))}
       </nav>
 
-      <section aria-label="Povzetek" className="grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-7">
+      <section aria-label="Povzetek" className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(({ label, value, hint, icon: Icon }) => (
           <Card key={label} className="p-4">
-            <Icon className="mb-2 size-5 text-accent" aria-hidden />
+            <Icon className="mb-2 size-6 text-accent" strokeWidth={1.75} aria-hidden />
             <p className="text-2xl font-semibold tabular-nums">{value}</p>
             <p className="text-sm font-medium">{label}</p>
             <p className="text-xs text-ink-muted">{hint}</p>

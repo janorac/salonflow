@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { Card, CardTitle } from "@/components/ui/card";
 import { getNotificationUsage } from "@/lib/admin/notifications";
+import { channelsConfigured } from "@/lib/notifications/config";
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { BookingLink, BookingSettingsForm, RetentionForm, SalonProfileForm } from "./settings-forms";
@@ -19,6 +20,7 @@ export default async function SettingsPage() {
       .eq("salon_id", salon.salonId).single(),
   ]);
   const usage = canManage(salon.role) ? await getNotificationUsage(supabase, salon.salonId) : null;
+  const sending = channelsConfigured();
   if (!s || !st) throw new Error("Napaka pri branju nastavitev.");
 
   const h = await headers();
@@ -63,7 +65,14 @@ export default async function SettingsPage() {
           <li className="flex items-start gap-3 py-3">
             <Mail className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
             <span>
-              <span className="block font-medium">E-pošta – vklopljena</span>
+              <span className="block font-medium">
+                {sending.email ? "E-pošta – vklopljena" : "E-pošta – pošiljanje še ni nastavljeno"}
+              </span>
+              {!sending.email ? (
+                <span className="block text-sm text-warning-ink" data-testid="email-not-configured">
+                  Obvestila se shranjujejo in bodo poslana, ko bo nastavljen ponudnik e-pošte.
+                </span>
+              ) : null}
               <span className="block text-sm text-ink-muted">
                 Potrditev, opomnik pred terminom ({st.reminder_hours_before} h), sprememba in odpoved. Stranka lahko termin doda v svoj koledar.
               </span>
@@ -78,7 +87,10 @@ export default async function SettingsPage() {
           <li className="flex items-start gap-3 py-3">
             <MessageSquare className="mt-0.5 size-5 shrink-0 text-ink-muted" aria-hidden />
             <span>
-              <span className="block font-medium">SMS – {st.sms_enabled && st.sms_monthly_limit > 0 ? `vklopljen (največ ${st.sms_monthly_limit} na mesec)` : "izklopljen"}</span>
+              <span className="block font-medium">
+                SMS – {st.sms_enabled && st.sms_monthly_limit > 0 ? `vklopljen (največ ${st.sms_monthly_limit} delov na mesec)` : "izklopljen"}
+                {st.sms_enabled && !sending.sms ? " · pošiljanje še ni nastavljeno" : ""}
+              </span>
               <span className="block text-sm text-ink-muted">
                 SMS sporočila so plačljiva in se vklopijo po dogovoru. Ko je mesečna meja dosežena, stranke prejmejo samo e-pošto.
               </span>

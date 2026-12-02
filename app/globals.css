@@ -65,6 +65,20 @@
 }
 
 /* --radius-card / --radius-control / --shadow-* above generate rounded-card, rounded-control, shadow-card … */
+/* typography scale (one place) */
+@utility text-page-title {
+  font-size: 2.125rem; /* 34px, Apple large title */
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+@utility text-section-title {
+  font-size: 1.25rem;
+  line-height: 1.3;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
 @utility bg-sidebar {
   background-image: linear-gradient(180deg, var(--color-sidebar-from) 0%, var(--color-sidebar-to) 100%);
 }

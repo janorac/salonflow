@@ -32,3 +32,9 @@ export function notificationSettings(env: NodeJS.ProcessEnv = process.env) {
     smsUnicode: env.SMS_UNICODE === "true",
   };
 }
+
+/** Which channels can actually send right now (for the settings page; no secrets exposed). */
+export function channelsConfigured(env: NodeJS.ProcessEnv = process.env): { email: boolean; sms: boolean } {
+  const p = providersFromEnv(env);
+  return { email: Boolean(p.email), sms: Boolean(p.sms) };
+}
