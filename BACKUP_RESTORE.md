@@ -46,3 +46,9 @@ Cilj obnovitve (RPO): do 24 h izgubljenih podatkov (nočna kopija). Čas obnove 
 - [ ] nastavite `DATABASE_URL` in `BACKUP_PASSPHRASE` v GitHubu in ročno zaženite prvi izvoz
 - [ ] enkrat izvedite obnovo v začasen projekt (vaja), nato ga izbrišite
 - [ ] za resnično uporabo razmislite o Supabase Pro (samodejne kopije, brez zaustavitve)
+
+## Samodejna vaja obnove (`.github/workflows/restore-drill.yml`)
+
+Ročno (Actions → restore-drill → Run workflow) in vsak 1. v mesecu: naredi svežo šifrirano kopijo, jo obnovi v začasen lokalni Supabase na GitHub runnerju (prave sheme auth/realtime, vse migracije, brez testnih podatkov) in primerja število vrstic v vseh tabelah. Izvorna baza se ne spreminja.
+
+**Prva izvedba 2026-12-02 (staging):** uspešna – 4 saloni, 12 strank, 13 rezervacij, 22 obvestil, 4 uporabniki; vseh 18 tabel enako.
