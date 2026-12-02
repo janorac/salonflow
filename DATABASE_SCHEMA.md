@@ -110,6 +110,23 @@ Testi: `npm run test:db` (PostgreSQL 15+, ustvari začasno bazo, emulira Supabas
 | `23503` / `23514` / `22P02` | 422 | Neveljavna povezava / vrednost |
 | `40P01` / `40001` | 409 (`retry`) | Sočasna sprememba, ponovite |
 
+## Statistika, GDPR, hramba (migracija 12)
+
+| Funkcija | Opis |
+|---|---|
+| `admin_analytics(salon, od, do)` | owner/manager; ≤ 366 dni; dnevi v časovnem pasu salona; prihodek = končna cena zaključenih obiskov (prihodnji termini niso prihodek) |
+| `admin_export_customer(customer)` | izvoz vseh podatkov stranke (brez žetonov), audit `export` |
+| `admin_anonymize_customer(customer)` | najprej zaklene vrstice frizerjev salona, nato stranko; zavrne ob prihodnjem aktivnem terminu (SF422); počisti osebne podatke v strankah, nastavitvah, opombah, obvestilih; audit `anonymize` |
+| `apply_data_retention(batch, dry_run = true)` | samo `service_role`; stranke brez termina v `retention_months` (12–120, privzeto 24) → anonimizacija; outbox > 90 dni → brez prejemnika; audit > 36 mes. in rate-limit > 2 dni → izbris |
+
+Novo: `customers.anonymized_at` (ni zapisljiv za `authenticated`/`anon`), sprožilec `appointments_guard_customer_active` (rezervacija na anonimiziran profil → SF422), 15 indeksov na tujih ključih.
+
+**Hramba in računovodstvo:** termini, obiski in cene ostanejo (anonimizirani) zaradi statistike in morebitnih davčnih obveznosti salona. Salončić ne izdaja računov in ni davčna blagajna – račune hrani salonov blagajniški sistem, za katerega veljajo lastni roki (ZDDV-1: 10 let).
+
+## E-pošta najprej (migracija 13)
+
+`salon_settings.sms_enabled` / `sms_monthly_limit` (salon ne more spreminjati), `appointments.notify_email` (e-pošta, vpisana ob rezervaciji za obstoječo stranko brez e-pošte), outbox `sms_units`, `delivery_status`, `delivered_at`, `delivery_detail`. Funkcije: `reserve_sms_units`, `record_delivery_event` (samo `service_role`), `admin_notification_usage` (owner/manager).
+
 ## Worker obvestil (migracija 8, samo `service_role`)
 
 | Funkcija | Opis |

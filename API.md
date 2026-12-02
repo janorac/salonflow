@@ -113,6 +113,8 @@ Spletna stran `/book/[slug]` uporablja isto logiko prek Server Actions (`app/boo
 
 | Metoda | Pot | Avtentikacija | Opis |
 |---|---|---|---|
+| POST | `/api/webhooks/resend` | podpis Svix (`RESEND_WEBHOOK_SECRET`); brez podpisa ali starejši od 5 min → 401 | Poročila o dostavi e-pošte → `record_delivery_event`. |
+| GET | `/api/health` | javno: `{ok, db, ms}`; z `Bearer $CRON_SECRET` še števila outboxa | 200 ali 503 (baza ni dosegljiva). Za zunanji monitor. |
 | GET | `/api/cron/maintenance` | `Authorization: Bearer $CRON_SECRET` | Dnevno: politika hrambe (`apply_data_retention`). Odgovor samo števila. |
 | GET | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` (Vercel Cron to doda sam) | Obdela čakajoča obvestila (največ ~40 s). Odgovor: `{ data: { claimed, sent, alreadyAccepted, retry, failed, lost, channels, stoppedBy } }` brez osebnih podatkov. 401 brez/napačna skrivnost, 503 če `CRON_SECRET` ni nastavljen, 405 za druge metode. |
 

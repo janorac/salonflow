@@ -34,7 +34,11 @@ E-poštni naslov: iz profila stranke; če ga profil nima, pa ga je stranka vpisa
 ### SMS – izbirno, brez nenadzorovanih stroškov
 - `salon_settings.sms_enabled` (privzeto `false`) in `sms_monthly_limit` (privzeto 0). **Salon ju ne more spremeniti** (pravice na stolpcih); vklopi ju upravljavec platforme, npr. ob nakupu paketa:
   `update public.salon_settings set sms_enabled = true, sms_monthly_limit = 200 where salon_id = '…';`
-- Pred vsakim SMS (potrditev + opomnik se štejeta skupaj) se prešteje porabo salona v tekočem koledarskem mesecu (vsi SMS razen preklicanih); zaklep na salon prepreči, da bi vzporedne rezervacije presegle mejo. Nad mejo gre samo e-pošta.
+- Meja se šteje v **delih sporočila** (GSM-7: 160/153 znakov, z šumniki UCS-2: 70/67), ne v sporočilih. Dve zaporni točki:
+  1. ob rezervaciji (`_enqueue_notifications`, zaklep `pg_advisory_xact_lock` na salon): SMS se ustvari le, če `poraba + načrtovano (2 dela na čakajočo vrstico) + nova` ≤ meja; sicer samo e-pošta;
+  2. pred pošiljanjem worker izračuna dejansko število delov in pokliče `reserve_sms_units(id, claim_token, dele)` – enkrat na vrstico (ponovitve ne štejejo znova); če bi presegel mejo ali je SMS medtem izklopljen, se sporočilo prekliče (`sms_quota`) in ni poslano.
+- Dejanska poraba: `notification_outbox.sms_units` (rezervirani deli); prikaz v Nastavitve → Obvestila strankam (`admin_notification_usage`).
+- Testirano: vzporedne rezervacije, ponovitve, večdelna sporočila, izklop med čakanjem (`tests/sql/97_email_first.test.sql`, `tests/unit/notifications.test.ts`).
 - Brez vklopljenega SMS in brez e-pošte stranka ne prejme ničesar – potrditvena stran to pove in ponudi »Dodaj v koledar«.
 - Predlog za predplačniške pakete (pozneje): tabela nakupov paketov → `sms_monthly_limit` (ali stanje paketa) se poveča ob plačilu; stanje nikoli ne gre pod nič, ker se SMS brez kvote ne ustvari.
 
@@ -75,6 +79,18 @@ Zakaj Infobip: EU ponudnik z dolgoletno prisotnostjo v regiji, javni uradni ceni
 
 `POST /emails` z glavo `Idempotency-Key` (Resend ključ hrani 24 ur in istega e-sporočila ne pošlje dvakrat). Domena pošiljatelja mora biti potrjena (SPF/DKIM). Zamenljiv (`EmailProvider`).
 
+### Stanja obvestila (prikaz pri terminu)
+
+| Stanje v aplikaciji | Pomen | Vir |
+|---|---|---|
+| V čakalni vrsti | `pending`/`processing` | outbox |
+| Poslano | ponudnik je sprejel (`sent`) | worker |
+| Dostavljeno | strežnik prejemnika je sprejel | Resend webhook `email.delivered` |
+| Ni dostavljeno | `failed` ali webhook `bounced` / `complained` / `failed` / `suppressed` | worker / webhook |
+| Preklicano | zastarelo, odpovedano, brez kvote | outbox |
+
+Webhook `POST /api/webhooks/resend`: preverjanje podpisa Svix (HMAC-SHA256, `RESEND_WEBHOOK_SECRET`, okno 5 min), iskanje po `provider_message_id`, stanje se nikoli ne poslabša nazaj na »zamuja«. Za SMS (Infobip) poročila o dostavi niso implementirana.
+
 ## Worker in zanesljivost
 
 - **Prevzem:** `claim_notifications(limit, kanali, lock_seconds)` – `UPDATE … WHERE id IN (SELECT … FOR UPDATE SKIP LOCKED)`; vsak prevzem dobi nov `claim_token`. Samo imetnik žetona lahko zapiše `sent`/`failed`. Test: 4 vzporedni workerji, 40 sporočil → vsako prevzeto natanko enkrat.
@@ -106,12 +122,12 @@ Testirano (`tests/ui/notifications_test.py`): ponudnik sprejme, odgovor se izgub
 1. **Infobip:** račun → API key (obseg `sms:message:send` in branje dnevnikov), osnovni URL računa, pošiljatelj. V preizkusnem računu lahko pošiljate le na svojo potrjeno številko.
 2. **Resend:** potrdite domeno, ustvarite API ključ (pošiljanje).
 3. **Vercel → Project → Settings → Environment Variables** (Production): `INFOBIP_BASE_URL`, `INFOBIP_API_KEY`, `INFOBIP_SENDER`, `RESEND_API_KEY`, `EMAIL_FROM`, `CRON_SECRET` (npr. `openssl rand -hex 32`), `NEXT_PUBLIC_SITE_URL` (javni URL, potreben za povezavo za odpoved), `SUPABASE_SECRET_KEY`.
-4. **Vercel Cron:** `vercel.json` trenutno vsebuje **dnevni** urnik (`17 5 * * *`, UTC), ker paket Hobby zavrne namestitev z vsakominutnim cronom (preverjeno 26. 11. 2026: `cron_jobs_limits_reached`). Na paketu Pro ga spremenite v `* * * * *`. Vercel ob vsakem klicu doda `Authorization: Bearer $CRON_SECRET`. Cron teče samo za produkcijske namestitve.
+4. **Vercel Cron:** `vercel.json` trenutno vsebuje **dnevni** urnik (`17 5 * * *`, UTC). Z dnevnim cronom se potrditve, spremembe in odpovedi pošljejo takoj (`after()`), **opomniki pa le enkrat na dan** – opomnik »24 h prej« je zato lahko poslan do ~24 h prepozno ali prezgodaj. Za pilot je nujen pogostejši urnik (glej spodaj), ker paket Hobby zavrne namestitev z vsakominutnim cronom (preverjeno 26. 11. 2026: `cron_jobs_limits_reached`). Na paketu Pro ga spremenite v `* * * * *`. Vercel ob vsakem klicu doda `Authorization: Bearer $CRON_SECRET`. Cron teče samo za produkcijske namestitve.
    - Na **Hobby** paketu Vercel dovoli cron največ enkrat na dan (z odstopanjem do ene ure) – deploy z vsakominutnim urnikom ne bo uspel. Možnosti: Pro paket (na minuto), zunanji razporejevalnik (npr. Supabase `pg_cron` + `pg_net`, ki kliče endpoint z isto glavo), ali urnik spremenite na dnevni in se zanašate na takojšnje pošiljanje (opomniki bi bili tedaj netočni – ne priporočam).
 5. Preizkus: ustvarite rezervacijo na svojo številko → SMS mora prispeti v nekaj sekundah; `curl -H "Authorization: Bearer $CRON_SECRET" https://<domena>/api/cron/notifications` vrne povzetek.
 
 ## Odprto
 
-- Webhook za poročila o dostavi (Infobip/Resend) ni implementiran – shranimo le `provider_message_id`; status »dostavljeno« ni viden v aplikaciji.
+- Webhook za poročila o dostavi Infobip (SMS) ni implementiran; za e-pošto (Resend) je.
 - Nadzorna plošča/obvestilo frizerju o neuspelih obvestilih (`notification_outbox_stats()` obstaja, UI še ne).
-- Pravila hrambe outboxa (predlog 90 dni) – Faza 8.
+- ~~Pravila hrambe outboxa~~ – 90 dni, `apply_data_retention` (privzeto dry-run).
