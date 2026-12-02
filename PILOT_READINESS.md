@@ -18,7 +18,7 @@ Stanje: **2026-12-02 19:15**, različica `main`/`staging` (Preview `salonflow-gi
 | Varnostne kopije | 🟢 vklopljeno | vsako noč šifrirano (GitHub, 14 dni); vaja obnove 2026-12-02 uspešna, vse tabele enake |
 | Spremljanje delovanja | 🟡 osnovno | `/api/health` + logi Vercel; zunanji monitor ni nastavljen |
 
-**Skupna ocena:** programsko je različica pripravljena za pilot z enim frizerjem. Manjkajo zunanje nastavitve: Resend (brez njega stranke ne dobijo nobenega obvestila), varnostne kopije, ločen pilotni projekt, domena. Trenutno: **ni še pripravljeno za pravega frizerja** – ocena ≈ 1–2 dni vašega dela za nastavitve, nato preizkus e-pošte.
+**Skupna ocena:** programsko je različica pripravljena za pilot z enim frizerjem. Manjkajo zunanje nastavitve: Resend (brez njega stranke ne dobijo nobenega obvestila), ločen pilotni projekt, domena. Varnostne kopije in opomniki so vklopljeni (2026-12-02). Trenutno: **ni še pripravljeno za pravega frizerja** – ocena ≈ 1–2 dni vašega dela za nastavitve, nato preizkus e-pošte.
 
 ## Implementirane funkcionalnosti
 
