@@ -37,14 +37,9 @@ jobs:
       - name: Start empty local Supabase (migrations applied, no seed)
         if: steps.cfg.outputs.configured == 'true'
         run: |
-          supabase init --force >/dev/null
-          python3 - <<'EOF'
-          import re
-          p = "supabase/config.toml"; s = open(p).read()
-          s = re.sub(r'(\[db\.seed\][^\[]*?enabled\s*=\s*)true', r'\1false', s, flags=re.S)
-          s = re.sub(r'major_version\s*=\s*\d+', 'major_version = 17', s)
-          open(p, "w").write(s)
-          EOF
+          supabase init --force
+          # no test data in the drill target
+          rm -f supabase/seed.sql
           supabase start -x studio,imgproxy,edge-runtime,logflare,vector,mailpit,storage-api,postgres-meta
       - name: Backup → restore → compare
         if: steps.cfg.outputs.configured == 'true'
