@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
+import { LogoMark } from "@/components/brand/logo";
 import { OnboardingForm } from "./onboarding-form";
 
 export const metadata: Metadata = { title: "Nov salon" };
@@ -19,7 +20,7 @@ async function OnboardingContent() {
     .eq("user_id", user.id);
   if (count && count > 0) redirect("/dashboard");
 
-  const host = (await headers()).get("host") ?? "salonflow.si";
+  const host = (await headers()).get("host") ?? "saloncic.si";
   return <OnboardingForm bookingHost={host} />;
 }
 
@@ -27,10 +28,11 @@ export default function OnboardingPage() {
   return (
     <main className="flex min-h-dvh items-center justify-center px-5 py-12">
       <div className="w-full max-w-md">
-        <h1 className="text-2xl font-semibold">Dobrodošli v SalonFlow</h1>
+        <LogoMark size={56} className="mb-4" />
+        <h1 className="text-[28px] font-bold tracking-tight">Dobrodošli v Salončiću</h1>
         <p className="mb-8 mt-1 text-ink-muted">Še en korak: vpišite podatke o salonu. Vse lahko kasneje spremenite.</p>
-        <div className="rounded-[var(--radius-card)] border border-line bg-surface p-6">
-          <Suspense fallback={<div className="h-72 animate-pulse rounded-xl bg-canvas" />}>
+        <div className="rounded-card border border-line/80 bg-surface p-6 shadow-card">
+          <Suspense fallback={<div className="h-72 animate-pulse rounded-control bg-canvas" />}>
             <OnboardingContent />
           </Suspense>
         </div>

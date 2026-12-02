@@ -89,7 +89,7 @@ export function DayPlanEditor({ plan, disabled }: { plan: WeekPlanDto; disabled:
             aria-label={`${name} ${dayLabel(day.date)}`}
             data-testid="plan-day"
             className={cn(
-              "rounded-[var(--radius-card)] border bg-surface p-4 sm:p-5",
+              "rounded-card border bg-surface p-4 sm:p-5",
               error ? "border-danger" : "border-line",
               past && "opacity-60",
             )}
@@ -101,7 +101,7 @@ export function DayPlanEditor({ plan, disabled }: { plan: WeekPlanDto; disabled:
                   {dayLabel(day.date)} · {intervals.length ? formatHours(intervals) : "zaprto"}
                 </p>
               </div>
-              <div role="radiogroup" aria-label={`${name}: način`} className="grid grid-cols-3 rounded-xl bg-canvas p-1">
+              <div role="radiogroup" aria-label={`${name}: način`} className="grid grid-cols-3 rounded-control bg-canvas p-1">
                 {MODES.map((m) => (
                   <button
                     key={m.value}
@@ -165,7 +165,7 @@ export function DayPlanEditor({ plan, disabled }: { plan: WeekPlanDto; disabled:
                 placeholder={day.mode === "closed" ? "Razlog (neobvezno), npr. dopust" : "Opomba (neobvezno)"}
                 value={day.reason ?? ""}
                 onChange={(e) => setDay(day.date, (d) => ({ ...d, reason: e.target.value }))}
-                className="mt-3 h-11 w-full rounded-xl border border-line bg-surface px-4 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
+                className="mt-3 h-11 w-full rounded-control border border-line bg-surface px-4 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20"
               />
             ) : null}
 
@@ -182,7 +182,7 @@ export function DayPlanEditor({ plan, disabled }: { plan: WeekPlanDto; disabled:
         );
       })}
 
-      <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-[var(--radius-card)] border border-line bg-surface/95 p-4 backdrop-blur lg:bottom-4">
+      <div className="sticky bottom-20 z-10 flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface/95 p-4 backdrop-blur lg:bottom-4">
         <span className="text-sm text-ink-muted" data-testid="plan-total">Skupaj ta teden: <strong className="text-ink">{weekTotal}</strong></span>
         {!disabled ? (
           <>

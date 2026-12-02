@@ -9,8 +9,8 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        "h-12 w-full rounded-xl border border-line bg-surface px-4 text-base text-ink placeholder:text-ink-muted/70",
-        "focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20 aria-invalid:border-danger",
+        "h-12 w-full rounded-control border border-line-strong bg-surface px-4 text-base text-ink placeholder:text-ink-muted/70",
+        "focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15 aria-invalid:border-danger",
         className,
       )}
       {...props}
@@ -52,7 +52,7 @@ export function FormMessage({ tone = "error", children }: { tone?: "error" | "in
     <div
       role={tone === "error" ? "alert" : "status"}
       className={cn(
-        "rounded-xl px-4 py-3 text-sm",
+        "rounded-control px-4 py-3 text-sm",
         tone === "error" ? "bg-danger-soft text-danger" : "bg-accent-soft text-accent",
       )}
     >

@@ -64,8 +64,8 @@ export function PreferenceRow(p: PreferenceRowProps) {
           </form>
         ) : null}
         {suggestion !== null ? (
-          <form action={action} className="flex flex-wrap items-center gap-2 rounded-xl bg-warning-soft px-3 py-2 text-sm">
-            <Lightbulb className="size-4 text-[#8a5a00]" aria-hidden />
+          <form action={action} className="flex flex-wrap items-center gap-2 rounded-control bg-warning-soft px-3 py-2 text-sm">
+            <Lightbulb className="size-4 text-warning-ink" aria-hidden />
             <span>Predlog: {suggestion} min glede na zadnje obiske.</span>
             <input type="hidden" name="customerId" value={p.customerId} />
             <input type="hidden" name="serviceId" value={p.serviceId} />

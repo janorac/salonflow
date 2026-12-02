@@ -1,3 +1,4 @@
+import { BRAND, FONT_STACK } from "@/lib/design/tokens";
 import type { EmailMessage, NotificationPayload, OutboxRow, SmsMessage, TemplateKey } from "./types";
 
 const DEFAULT_TZ = "Europe/Ljubljana";
@@ -32,6 +33,22 @@ export function toGsmAscii(text: string): string {
   return text.replace(/[čČšŠžŽćĆđĐ–—…„“”]/g, (c) => map[c] ?? c).normalize("NFD").replace(/[̀-ͯ]/g, "");
 }
 
+const GSM7 = /^[@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !"#¤%&'()*+,\-./0-9:;<=>?¡A-ZÄÖÑÜ§¿a-zäöñüà^{}\\[~\]|€]*$/;
+const GSM7_EXTENDED = /[\^{}\\[~\]|€]/g;
+
+/**
+ * Billing parts of an SMS (what the provider charges): GSM-7 160 chars (153 per part when split,
+ * extension characters count twice), otherwise UCS-2 70 (67 per part).
+ */
+export function smsParts(text: string): number {
+  if (GSM7.test(text)) {
+    const len = text.length + (text.match(GSM7_EXTENDED)?.length ?? 0);
+    return len <= 160 ? 1 : Math.ceil(len / 153);
+  }
+  const len = [...text].reduce((n, ch) => n + (ch.codePointAt(0)! > 0xffff ? 2 : 1), 0);
+  return len <= 70 ? 1 : Math.ceil(len / 67);
+}
+
 export function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 }
@@ -41,6 +58,12 @@ export function cancelUrl(siteUrl: string | undefined, token: string | null | un
   return `${siteUrl.replace(/\/+$/, "")}/book/manage?t=${token}`;
 }
 
+/** "Dodaj v koledar" (.ics) – same token as the manage link. */
+export function calendarUrl(siteUrl: string | undefined, token: string | null | undefined): string | null {
+  if (!siteUrl || !token || !/^[0-9a-f]{64}$/.test(token)) return null;
+  return `${siteUrl.replace(/\/+$/, "")}/api/public/bookings/ics?t=${token}`;
+}
+
 interface Parts {
   salon: string;
   service: string;
@@ -48,6 +71,7 @@ interface Parts {
   firstName: string | null;
   t: FormattedTime;
   link: string | null;
+  calendar: string | null;
   durationMinutes: number | null;
 }
 
@@ -60,6 +84,7 @@ function parts(payload: NotificationPayload, siteUrl: string | undefined): Parts
     firstName: payload.customerFirstName?.trim() || null,
     t: formatAppointmentTime(payload.startAt, payload.timezone),
     link: cancelUrl(siteUrl, payload.cancelToken),
+    calendar: calendarUrl(siteUrl, payload.cancelToken),
     durationMinutes: payload.durationMinutes ?? null,
   };
 }
@@ -129,6 +154,7 @@ export function renderEmail(template: TemplateKey, payload: NotificationPayload,
     "",
     footerText,
     ...(p.link && template !== "booking_cancelled" ? [p.link] : []),
+    ...(p.calendar && template !== "booking_cancelled" ? ["", "Dodaj v koledar:", p.calendar] : []),
     "",
     p.salon,
   ].join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
@@ -136,17 +162,18 @@ export function renderEmail(template: TemplateKey, payload: NotificationPayload,
   const e = escapeHtml;
   const html = `<!doctype html>
 <html lang="sl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${e(subject)}</title></head>
-<body style="margin:0;padding:24px;background:#f6f5f2;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1c1c1a">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:#ffffff;border-radius:12px;padding:24px">
+<body style="margin:0;padding:24px;background:${BRAND.canvas};font-family:${FONT_STACK.replace(/"/g, "'")};color:${BRAND.ink}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;margin:0 auto;background:${BRAND.surface};border-radius:16px;border:1px solid ${BRAND.line};padding:24px">
 <tr><td>
 <p style="margin:0 0 12px;font-size:16px">${e(greeting)}</p>
 <p style="margin:0 0 16px;font-size:16px">${e(intro[template])}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="font-size:15px;margin:0 0 16px">
-${rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:#6b6b66">${e(k)}</td><td style="padding:4px 0;font-weight:600">${e(v)}</td></tr>`).join("\n")}
+${rows.map(([k, v]) => `<tr><td style="padding:4px 16px 4px 0;color:${BRAND.inkMuted}">${e(k)}</td><td style="padding:4px 0;font-weight:600">${e(v)}</td></tr>`).join("\n")}
 </table>
 ${footerText ? `<p style="margin:0 0 12px;font-size:15px">${e(footerText)}</p>` : ""}
-${p.link && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;background:#1f5f4a;color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Ogled ali odpoved termina</a></p>` : ""}
-<p style="margin:16px 0 0;font-size:14px;color:#6b6b66">${e(p.salon)}</p>
+${p.link && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.link)}" style="display:inline-block;background:${BRAND.accent};color:#ffffff;text-decoration:none;padding:12px 18px;border-radius:8px;font-weight:600">Ogled ali odpoved termina</a></p>` : ""}
+${p.calendar && template !== "booking_cancelled" ? `<p style="margin:0 0 16px"><a href="${e(p.calendar)}" style="color:${BRAND.accent};font-weight:600;text-decoration:none">Dodaj v koledar (.ics)</a></p>` : ""}
+<p style="margin:16px 0 0;font-size:14px;color:${BRAND.inkMuted}">${e(p.salon)}</p>
 </td></tr></table>
 </body></html>`;
   return { subject, text, html };

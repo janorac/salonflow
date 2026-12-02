@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CalendarPlus, Mail, Phone } from "lucide-react";
+import { CalendarPlus, Download, Mail, Phone, ShieldCheck } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardTitle } from "@/components/ui/card";
@@ -8,7 +8,8 @@ import { Badge, EmptyState, LinkButton, PageHeader } from "@/components/ui/contr
 import { canManage, requireSalon } from "@/lib/auth/session";
 import { createClient } from "@/lib/supabase/server";
 import { formatDateTime, formatPrice, pluralSl, STATUS_LABELS, type AppointmentStatus } from "@/lib/utils/format";
-import { deleteCustomer } from "../actions";
+import { ActionForm } from "@/components/ui/action-form";
+import { anonymizeCustomer, deleteCustomer } from "../actions";
 import { CustomerForm } from "../customer-form";
 import { PreferenceRow } from "./preference-row";
 
@@ -41,7 +42,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
   const supabase = await createClient();
 
   const [{ data: c }, { data: summary }, { data: history, count: totalAppointments }] = await Promise.all([
-    supabase.from("customers").select("id, first_name, last_name, phone, email, notes, created_at")
+    supabase.from("customers").select("id, first_name, last_name, phone, email, notes, created_at, anonymized_at")
       .eq("id", id).eq("salon_id", salon.salonId).maybeSingle(),
     supabase.rpc("customer_service_summary", { p_customer_id: id }),
     supabase.from("appointments")
@@ -137,7 +138,7 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         )}
       </Card>
 
-      <details className="group rounded-[var(--radius-card)] border border-line bg-surface">
+      <details className="group rounded-card border border-line bg-surface">
         <summary className="flex h-14 cursor-pointer items-center px-6 font-medium">Uredi podatke stranke</summary>
         <div className="border-t border-line p-6">
           <CustomerForm
@@ -147,8 +148,43 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
         </div>
       </details>
 
+      {c.anonymized_at ? (
+        <Card className="flex items-start gap-3">
+          <ShieldCheck className="mt-0.5 size-5 shrink-0 text-accent" aria-hidden />
+          <p className="text-ink-muted">
+            Osebni podatki te stranke so bili odstranjeni ({formatDateTime(c.anonymized_at, salon.timezone)}). Zgodovina terminov ostane samo za statistiko.
+          </p>
+        </Card>
+      ) : null}
+
+      {canManage(salon.role) && !c.anonymized_at ? (
+        <details className="rounded-card border border-line bg-surface">
+          <summary className="flex h-14 cursor-pointer items-center px-6 font-medium">Varstvo podatkov (GDPR)</summary>
+          <div className="space-y-5 border-t border-line p-6">
+            <div className="space-y-2">
+              <p className="text-ink-muted">Ko stranka zahteva vpogled v svoje podatke, prenesite datoteko in ji jo pošljite.</p>
+              <a
+                href={`/api/admin/customers/${c.id}/export`}
+                download
+                className="inline-flex h-11 items-center gap-2 rounded-control border border-line bg-surface px-4 font-medium hover:bg-canvas"
+              >
+                <Download className="size-4" aria-hidden /> Izvozi podatke stranke
+              </a>
+            </div>
+            <div className="space-y-2 border-t border-line pt-5">
+              <p className="font-medium text-danger">Odstrani osebne podatke</p>
+              <p className="text-ink-muted">
+                Ime, telefon, e-pošta, opombe in posebne nastavitve bodo trajno odstranjeni. Datumi, storitve in cene ostanejo
+                brez imena za statistiko. Tega ni mogoče razveljaviti. Prihodnje termine najprej odpovejte.
+              </p>
+              <ActionForm action={anonymizeCustomer.bind(null, c.id)} submitLabel={`Da, odstrani podatke za ${name}`} submitVariant="danger" pendingLabel="Odstranjujem …" />
+            </div>
+          </div>
+        </details>
+      ) : null}
+
       {canManage(salon.role) && (totalAppointments ?? 0) === 0 ? (
-        <details className="rounded-[var(--radius-card)] border border-line bg-surface">
+        <details className="rounded-card border border-line bg-surface">
           <summary className="flex h-14 cursor-pointer items-center px-6 font-medium text-danger">Izbriši stranko</summary>
           <form action={deleteCustomer.bind(null, c.id)} className="space-y-3 border-t border-line p-6">
             <p className="text-ink-muted">Stranka nima rezervacij. Brisanja ni mogoče razveljaviti.</p>

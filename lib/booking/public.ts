@@ -58,7 +58,15 @@ export interface PublicSalon {
   phone: string | null;
   timezone: string;
   privacyNotice: string | null;
+  /** the salon sends SMS (operator-enabled, paid); otherwise only e-mail */
+  smsNotifications: boolean;
   services: PublicService[];
+}
+
+/** which channels a confirmation was queued on (no addresses) */
+export interface NotificationChannels {
+  email: boolean;
+  sms: boolean;
 }
 
 export interface PublicSlot {
@@ -99,6 +107,9 @@ export interface PublicBookingView {
   timezone: string;
   status: "confirmed" | "completed" | "cancelled" | "no_show";
   canCancel: boolean;
+  notifications?: NotificationChannels;
+  /** stable id for the .ics entry (hash, not the appointment id) */
+  calendarUid?: string;
 }
 
 // --------------------------------------------------------------------------- input schemas
@@ -141,6 +152,7 @@ export async function getPublicSalon(ctx: PublicContext, slug: string): Promise<
     phone: (d.phone as string | null) ?? null,
     timezone: (d.timezone as string) ?? "Europe/Ljubljana",
     privacyNotice: (d.privacyNotice as string | null) ?? null,
+    smsNotifications: d.smsNotifications === true,
     services: (d.services ?? []).map((s) => ({
       id: s.id as string,
       name: s.name as string,

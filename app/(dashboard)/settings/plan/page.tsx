@@ -34,7 +34,7 @@ export default async function DayPlanPage({ searchParams }: PageProps<"/settings
       </p>
       {manage ? null : <ReadOnlyNotice />}
 
-      <nav aria-label="Izbira tedna" className="mb-4 flex items-center justify-between gap-2 rounded-[var(--radius-card)] border border-line bg-surface p-2">
+      <nav aria-label="Izbira tedna" className="mb-4 flex items-center justify-between gap-2 rounded-card border border-line bg-surface p-2">
         <Link href={`/settings/plan?week=${addDays(plan.monday, -7)}`} aria-label="Prejšnji teden"
           className="flex size-11 items-center justify-center rounded-lg text-ink-muted hover:bg-canvas hover:text-ink">
           <ChevronLeft aria-hidden />

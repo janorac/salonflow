@@ -10,6 +10,7 @@ export NEXT_PUBLIC_SUPABASE_URL=$MOCK NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=mock 
 export NEXT_PUBLIC_SITE_URL=http://localhost:3124 CRON_SECRET=mock-cron-secret-0123456789
 export INFOBIP_BASE_URL=$MOCK/infobip INFOBIP_API_KEY=mock-infobip-secret INFOBIP_SENDER=SalonFlow
 export RESEND_BASE_URL=$MOCK/resend RESEND_API_KEY=mock-resend-secret EMAIL_FROM="SalonFlow <obvestila@salonflow.si>"
+if curl -s -o /dev/null http://127.0.0.1:3124 2>/dev/null; then echo "FAIL - port 3124 is already in use (stale server)"; exit 1; fi
 npx next build >/dev/null
 # the service-role key must never reach the browser bundle
 for secret in mock-secret-server-only mock-cron-secret-0123456789 mock-infobip-secret mock-resend-secret; do
@@ -18,7 +19,8 @@ done
 echo "ok - no server secret (Supabase, cron, Infobip, Resend) in the client bundle"
 node tests/ui/mock-supabase.mjs & MOCK_PID=$!
 npx next start -p 3124 >/tmp/salonflow-ui.log 2>&1 & NEXT_PID=$!
-trap 'kill $MOCK_PID $NEXT_PID 2>/dev/null || true' EXIT
+# next start spawns a separate next-server process: stop whatever listens on the test port
+trap 'kill $MOCK_PID $NEXT_PID 2>/dev/null; fuser -k -n tcp 3124 >/dev/null 2>&1; true' EXIT
 sleep 4
 python3 tests/ui/api_test.py http://localhost:3124 "$MOCK"
 python3 tests/ui/screens.py http://localhost:3124 "$MOCK" "$OUT"

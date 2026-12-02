@@ -3,6 +3,7 @@ import { useActionState, type ReactNode } from "react";
 import { FormMessage } from "./form";
 import { SubmitButton } from "./submit-button";
 import type { FormState } from "@/lib/actions/form-state";
+import type { ButtonProps } from "./button";
 
 type Action = (prev: FormState, formData: FormData) => Promise<FormState>;
 
@@ -16,6 +17,7 @@ export function ActionForm({
   pendingLabel = "Shranjujem …",
   disabled,
   resetOnSuccess,
+  submitVariant,
   children,
 }: {
   action: Action;
@@ -23,7 +25,8 @@ export function ActionForm({
   pendingLabel?: string;
   disabled?: boolean;
   resetOnSuccess?: boolean;
-  children: (state: FormState) => ReactNode;
+  submitVariant?: ButtonProps["variant"];
+  children?: (state: FormState) => ReactNode;
 }) {
   const [state, formAction] = useActionState<FormState, FormData>(action, {});
   // keep values after errors; after success either keep (settings) or clear (add forms)
@@ -31,11 +34,11 @@ export function ActionForm({
   return (
     <form action={formAction} className="space-y-5" noValidate>
       <fieldset disabled={disabled} className="space-y-5 disabled:opacity-60">
-        {children(view)}
+        {children?.(view)}
       </fieldset>
       <FormMessage>{state.error}</FormMessage>
       <FormMessage tone="info">{state.ok ? state.message : undefined}</FormMessage>
-      {disabled ? null : <SubmitButton pendingText={pendingLabel}>{submitLabel}</SubmitButton>}
+      {disabled ? null : <SubmitButton pendingText={pendingLabel} variant={submitVariant}>{submitLabel}</SubmitButton>}
     </form>
   );
 }

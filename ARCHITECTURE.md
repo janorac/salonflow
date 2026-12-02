@@ -1,4 +1,4 @@
-# SalonFlow – arhitektura
+# Salončić – arhitektura
 
 ## Pregled
 
@@ -47,6 +47,19 @@ Supabase PostgreSQL (RLS, exclusion constraint, transakcijske funkcije, outbox)
 - `lib/notifications` – `templates.ts` (slovenske predloge, čas v pasu salona), `providers/` (Infobip, Resend, skupna obravnava HTTP napak in časovnih omejitev), `worker.ts` (čista logika obdelave; `OutboxStore` vmesnik za teste), `run.ts` (`runOutbox`, `kickOutbox` prek `after()`), `redact.ts` (logi brez osebnih podatkov). Endpoint `app/api/cron/notifications`.
 - `lib/supabase` – `server.ts` (seja uporabnika), `client.ts` (brskalnik), `admin.ts` (`server-only`, secret key).
 - `supabase/migrations` – shema, RLS, funkcije. `tests/sql` – RLS in transakcijski testi na pravem PostgreSQL.
+
+## Design system (vizualna identiteta Salončić)
+
+Ime izdelka je **Salončić** (prej delovno ime SalonFlow; ime ostaja le v kodi, imenih paketov in tabel).
+
+| Kje | Kaj |
+|---|---|
+| `app/globals.css` → `@theme` | **edini vir** barv, pisave, zaobljenosti in senc: blagovna lestvica `brand-50…950` (burgundy), pomenski žetoni `canvas`, `surface`, `ink`, `ink-muted`, `line`, `accent*`, `sidebar-*`, `danger*`, `warning*`, `success*`, `outside`, `blocked`; `--radius-card`, `--radius-control`; `--shadow-card`, `--shadow-raised`, `--shadow-accent`; gradienta `bg-sidebar`, `bg-accent-gradient` |
+| `lib/design/tokens.ts` | iste vrednosti za mesta brez CSS (HTML e-pošta, `theme-color`); `tests/unit/design-tokens.test.ts` preveri ujemanje, prepove surove barve (`bg-[#…]`) v komponentah in staro ime v uporabniškem besedilu |
+| `components/brand/logo.tsx`, `public/brand/`, `app/icon.png`, `app/apple-icon.png`, `app/favicon.ico` | logotip (zaobljen kvadrat s prosojnimi koti) in ikone |
+| `components/ui/*` | gradniki (gumb, kartica, polja, značke) uporabljajo samo žetone |
+
+Načela: sistemska pisava (SF Pro na Applu, Segoe UI na Windows, Roboto na Androidu), svetla nevtralna vsebina, burgundy leva vrstica (na telefonu zgornja vrstica + spodnji meni), tanke obrobe, mehke sence, velike klikljive površine (≥ 44 px), ikone Lucide z enotno debelino črte 1,75. Zamenjava barvne sheme = sprememba vrednosti v `@theme` (in `tokens.ts`).
 
 ## Realtime
 

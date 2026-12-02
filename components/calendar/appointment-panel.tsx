@@ -7,7 +7,8 @@ import { localDateOf } from "@/lib/availability";
 import type { CalendarAppointment, CalendarView } from "@/lib/calendar";
 import { calendarHref } from "@/lib/calendar/params";
 import { centsToInput } from "@/lib/validation/money";
-import { formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
+import { formatDateTime, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
+import { notificationState, STATE_LABELS, TEMPLATE_LABELS, type NotificationRow } from "@/lib/admin/notifications";
 import { customerName } from "./appointment-card";
 import { CancelForm, CompleteForm, EditAppointmentForm, type ServiceOption } from "./appointment-forms";
 
@@ -15,10 +16,10 @@ const SOURCE_LABELS = { online: "Spletno naročanje", manual: "Osebno", phone: "
 
 export function PanelShell({ title, closeHref, children }: { title: string; closeHref: string; children: React.ReactNode }) {
   return (
-    <aside aria-label={title} className="rounded-[var(--radius-card)] border border-line bg-surface p-5 lg:sticky lg:top-4" data-testid="calendar-panel">
+    <aside aria-label={title} className="rounded-card border border-line bg-surface p-5 lg:sticky lg:top-4" data-testid="calendar-panel">
       <div className="mb-4 flex items-start justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
-        <Link href={closeHref} scroll={false} aria-label="Zapri" className="-m-2 flex size-11 items-center justify-center rounded-xl text-ink-muted hover:bg-canvas hover:text-ink">
+        <Link href={closeHref} scroll={false} aria-label="Zapri" className="-m-2 flex size-11 items-center justify-center rounded-control text-ink-muted hover:bg-canvas hover:text-ink">
           <X className="size-5" aria-hidden />
         </Link>
       </div>
@@ -39,6 +40,7 @@ export function AppointmentPanel({
   date,
   edit,
   now,
+  notifications = [],
 }: {
   appointment: CalendarAppointment;
   timezone: string;
@@ -47,6 +49,8 @@ export function AppointmentPanel({
   date: string;
   edit: boolean;
   now: Date;
+  /** owner/manager only; empty for other roles */
+  notifications?: NotificationRow[];
 }) {
   const closeHref = calendarHref({ view, date });
   const apptDate = localDateOf(Date.parse(a.startAt), timezone);
@@ -113,6 +117,25 @@ export function AppointmentPanel({
       </dl>
       <Link href={`/customers/${a.customer.id}`} className="mt-3 inline-block text-sm font-medium text-accent">Odpri profil stranke →</Link>
 
+      {notifications.length ? (
+        <div className="mt-4 border-t border-line pt-4" data-testid="appointment-notifications">
+          <h3 className="mb-2 text-sm font-medium text-ink-muted">Obvestila stranki</h3>
+          <ul className="space-y-1.5 text-sm">
+            {notifications.map((n, i) => {
+              const state = notificationState(n);
+              return (
+                <li key={i} className="flex items-center justify-between gap-3">
+                  <span>{TEMPLATE_LABELS[n.template_key] ?? n.template_key} · {n.channel === "email" ? "e-pošta" : "SMS"}</span>
+                  <Badge tone={state === "delivered" || state === "sent" ? "accent" : state === "failed" ? "danger" : "neutral"}>
+                    {STATE_LABELS[state]}{state === "queued" && Date.parse(n.scheduled_at) > now.getTime() + 60_000 ? ` (${formatDateTime(n.scheduled_at, timezone)})` : ""}
+                  </Badge>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+
       {active ? (
         <div className="mt-5 space-y-3 border-t border-line pt-5">
           {a.status === "confirmed" ? (
@@ -126,7 +149,7 @@ export function AppointmentPanel({
             </div>
           ) : null}
 
-          <details className="rounded-xl border border-line" open={a.status === "in_progress"}>
+          <details className="rounded-control border border-line" open={a.status === "in_progress"}>
             <summary className="flex h-12 cursor-pointer items-center px-4 font-medium">Zaključi obisk</summary>
             <div className="border-t border-line p-4">
               <CompleteForm

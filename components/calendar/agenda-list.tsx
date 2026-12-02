@@ -32,7 +32,7 @@ export function AgendaList({ cal, days, view, date, now }: { cal: CalendarData; 
           ...s.blocked.map((b) => ({ kind: "block" as const, at: b.startAt, b })),
         ].sort((x, y) => x.at.localeCompare(y.at));
         return (
-          <section key={d} aria-label={dayTitle(d)} className="rounded-[var(--radius-card)] border border-line bg-surface">
+          <section key={d} aria-label={dayTitle(d)} className="rounded-card border border-line bg-surface">
             <header className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
               <Link href={calendarHref({ view: "day", date: d })} className="font-semibold first-letter:uppercase">{dayTitle(d)}</Link>
               <span className="whitespace-nowrap text-sm text-ink-muted">

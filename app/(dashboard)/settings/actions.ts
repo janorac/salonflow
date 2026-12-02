@@ -77,6 +77,27 @@ export async function saveBookingSettings(_prev: FormState, formData: FormData):
   return { ok: true, message: "Nastavitve naročanja so shranjene." };
 }
 
+// --------------------------------------------------------------------------- data retention (owner/manager)
+const retentionSchema = z.object({ retentionMonths: z.coerce.number().int().min(12, "Najmanj 12 mesecev.").max(120, "Največ 120 mesecev.") });
+
+export async function saveRetention(_prev: FormState, formData: FormData): Promise<FormState> {
+  const salon = await requireSalon();
+  if (!canManage(salon.role)) return { error: MANAGER_ONLY };
+  const values = formValues(formData);
+  const parsed = retentionSchema.safeParse(values);
+  if (!parsed.success) return { values, fieldErrors: zodFieldErrors(parsed.error) };
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("salon_settings")
+    .update({ retention_months: parsed.data.retentionMonths })
+    .eq("salon_id", salon.salonId)
+    .select("salon_id");
+  if (error) return { values, error: toDomainError(error).message };
+  if (!data?.length) return { values, error: MANAGER_ONLY };
+  refresh();
+  return { ok: true, message: "Shranjeno." };
+}
+
 // --------------------------------------------------------------------------- weekly schedule
 // Schedule, exceptions and blocked time are implemented in lib/admin/schedule
 // (shared with /api/admin/schedule and /api/admin/blocked-times).

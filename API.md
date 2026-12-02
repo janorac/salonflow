@@ -1,4 +1,4 @@
-# SalonFlow – API (admin in javni)
+# Salončić – API (admin in javni)
 
 Osnova: `/api/admin`. Vsi odgovori so JSON z glavo `Cache-Control: no-store`.
 
@@ -61,7 +61,9 @@ Vsaka zahteva preveri prijavo, članstvo v salonu in vlogo; baza nato še enkrat
 | POST | `/blocked-times` | vsi | `{ startAt, endAt, reason? }` → `overlappingAppointments` (opozorilo) |
 | DELETE | `/blocked-times/:id` | owner, manager | |
 
-`GET /analytics` je predviden v Fazi 8 (statistika) in še ne obstaja.
+| GET | `/analytics?period=month\|last-month\|30d\|quarter\|year` ali `?from=&to=` (≤ 366 dni) | owner, manager | `{ from, to, totals, days[], services[], customers[] }` (glej `lib/admin/analytics.ts`) |
+| GET | `/customers/:id/export` | owner, manager | GDPR izvoz – JSON prenos (`Content-Disposition: attachment`), audit |
+| POST | `/customers/:id/anonymize` | owner, manager | GDPR izbris: `{ anonymized: true }`; ponovitev `{ anonymized: false }`; 422 pri prihodnjem terminu |
 
 ### POST /appointments
 
@@ -97,6 +99,7 @@ Osnova: `/api/public`. Brez prijave, brez piškotkov. Strežnik kliče RPC-je s 
 | GET | `/salons/:slug/availability?serviceId=&from=YYYY-MM-DD&days=1..14` | Prosti začetki (`startAt`, `localTime`) po dnevih; privzeto trajanje | 200 |
 | POST | `/salons/:slug/bookings` | Rezervacija; telo: `serviceId, startAt, firstName, lastName, phone, email?, note?, marketingConsent?, privacyAccepted: true, idempotencyKey` (ali glava `Idempotency-Key`), `website` (honeypot, mora biti prazno) | 201 z `cancelToken`; 200 `idempotentReplay` (brez žetona) |
 | POST | `/bookings/cancel` | `{ token }` – odpoved stranke | 200 `{ cancelled: true }` |
+| GET | `/bookings/ics?t=<žeton>` | »Dodaj v koledar« – `text/calendar` (brez osebnih podatkov); neznan žeton → 404 | 200 |
 
 Napake: 404 `not_found` (neznan/neaktiven salon, storitev ni na voljo, neveljaven ali že porabljen žeton – vedno isto sporočilo), 409 `slot_taken` (termin ni več prost, izven pravil ali konflikt v bazi), 422 `validation_failed` (+ `fieldErrors`), 429 `rate_limited` (+ glava `Retry-After`).
 
@@ -110,6 +113,7 @@ Spletna stran `/book/[slug]` uporablja isto logiko prek Server Actions (`app/boo
 
 | Metoda | Pot | Avtentikacija | Opis |
 |---|---|---|---|
+| GET | `/api/cron/maintenance` | `Authorization: Bearer $CRON_SECRET` | Dnevno: politika hrambe (`apply_data_retention`). Odgovor samo števila. |
 | GET | `/api/cron/notifications` | `Authorization: Bearer $CRON_SECRET` (Vercel Cron to doda sam) | Obdela čakajoča obvestila (največ ~40 s). Odgovor: `{ data: { claimed, sent, alreadyAccepted, retry, failed, lost, channels, stoppedBy } }` brez osebnih podatkov. 401 brez/napačna skrivnost, 503 če `CRON_SECRET` ni nastavljen, 405 za druge metode. |
 
 Po uspešni rezervaciji, spremembi ali odpovedi (javni in admin API ter Server Actions) se worker zažene tudi takoj po odgovoru (`after()`); izid nima vpliva na odgovor API-ja. Podrobnosti: `NOTIFICATIONS.md`.

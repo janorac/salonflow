@@ -77,7 +77,7 @@ export function CalendarLive({ salonId }: { salonId: string }) {
 
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap text-sm text-ink-muted" role="status" data-live={state}>
-      <span className={cn("size-2 rounded-full", state === "live" ? "bg-accent" : state === "connecting" ? "bg-line" : "bg-[#d9a400]")} aria-hidden />
+      <span className={cn("size-2 rounded-full", state === "live" ? "bg-accent" : state === "connecting" ? "bg-line" : "bg-warning")} aria-hidden />
       {state === "live" ? "V živo" : state === "connecting" ? "Povezujem …" : "Samodejno osveževanje"}
     </span>
   );

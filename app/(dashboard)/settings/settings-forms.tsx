@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/button";
 import { CheckboxRow, Select, Textarea } from "@/components/ui/controls";
 import { Field, Input } from "@/components/ui/form";
 import { TimeSelect } from "@/components/ui/time-select";
-import { addBlockedTime, addScheduleException, saveBookingSettings, saveSalonProfile } from "./actions";
+import { addBlockedTime, addScheduleException, saveBookingSettings, saveRetention, saveSalonProfile } from "./actions";
 
 export function BookingLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <code className="min-w-0 flex-1 truncate rounded-xl bg-canvas px-4 py-3 text-sm">{url}</code>
+      <code className="min-w-0 flex-1 truncate rounded-control bg-canvas px-4 py-3 text-sm">{url}</code>
       <Button
         variant="secondary"
         onClick={async () => {
@@ -117,6 +117,27 @@ export function BookingSettingsForm({ initial, disabled }: {
   );
 }
 
+const RETENTION_OPTIONS = [[12, "1 leto"], [24, "2 leti (priporočeno)"], [36, "3 leta"], [60, "5 let"], [120, "10 let"]] as const;
+
+export function RetentionForm({ initial, disabled }: { initial: number; disabled: boolean }) {
+  return (
+    <ActionForm action={saveRetention} submitLabel="Shrani" disabled={disabled}>
+      {(s) => {
+        const v = s.values?.retentionMonths ?? String(initial);
+        return (
+          <Field label="Podatke stranke, ki ne pride več, odstrani po" htmlFor="retentionMonths" error={s.fieldErrors?.retentionMonths}
+            hint="Šteje se od zadnjega termina. Ime, telefon, e-pošta in opombe se samodejno odstranijo; datumi, storitve in cene ostanejo za statistiko.">
+            <Select key={`k-${v}`} id="retentionMonths" name="retentionMonths" defaultValue={v}>
+              {RETENTION_OPTIONS.map(([m, label]) => <option key={m} value={m}>{label}</option>)}
+              {!RETENTION_OPTIONS.some(([m]) => m === initial) ? <option value={initial}>{initial} mesecev</option> : null}
+            </Select>
+          </Field>
+        );
+      }}
+    </ActionForm>
+  );
+}
+
 export function ExceptionForm({ today }: { today: string }) {
   const [kind, setKind] = useState<"closed" | "special">("closed");
   return (
@@ -128,7 +149,7 @@ export function ExceptionForm({ today }: { today: string }) {
           <>
             <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Vrsta">
               {([["closed", "Zaprto (dopust, praznik)"], ["special", "Poseben delovni čas"]] as const).map(([k, label]) => (
-                <label key={k} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
+                <label key={k} className="flex min-h-12 cursor-pointer items-center gap-3 rounded-control border border-line px-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
                   <input type="radio" name="kind" value={k} checked={kind === k} onChange={() => setKind(k)} className="size-5 accent-[var(--color-accent)]" />
                   <span className="text-sm font-medium">{label}</span>
                 </label>

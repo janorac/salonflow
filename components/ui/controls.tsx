@@ -8,8 +8,8 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        "min-h-24 w-full rounded-xl border border-line bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-muted/70",
-        "focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20",
+        "min-h-24 w-full rounded-control border border-line-strong bg-surface px-4 py-3 text-base text-ink placeholder:text-ink-muted/70",
+        "focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15",
         className,
       )}
       {...props}
@@ -21,8 +21,8 @@ export function Select({ className, ...props }: SelectHTMLAttributes<HTMLSelectE
   return (
     <select
       className={cn(
-        "h-12 w-full rounded-xl border border-line bg-surface px-4 text-base text-ink",
-        "focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/20",
+        "h-12 w-full rounded-control border border-line-strong bg-surface px-4 text-base text-ink",
+        "focus:border-accent focus:outline-none focus:ring-4 focus:ring-accent/15",
         className,
       )}
       {...props}
@@ -45,7 +45,7 @@ export function CheckboxRow({
   disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line bg-surface p-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
+    <label className="flex cursor-pointer items-start gap-3 rounded-control border border-line bg-surface p-4 has-[:checked]:border-accent has-[:checked]:bg-accent-soft/50">
       <input
         type="checkbox"
         name={name}
@@ -86,7 +86,7 @@ export function PageHeader({ title, description, actions, back }: {
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-3xl font-semibold tracking-tight">{title}</h1>
+          <h1 className="text-[34px] font-bold leading-tight tracking-tight">{title}</h1>
           {description ? <p className="mt-1 text-ink-muted">{description}</p> : null}
         </div>
         {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
@@ -99,7 +99,7 @@ export function Badge({ tone = "neutral", children }: { tone?: "neutral" | "acce
   const tones = {
     neutral: "bg-canvas text-ink-muted",
     accent: "bg-accent-soft text-accent",
-    warning: "bg-warning-soft text-[#8a5a00]",
+    warning: "bg-warning-soft text-warning-ink",
     danger: "bg-danger-soft text-danger",
   };
   return <span className={cn("inline-flex items-center rounded-full px-2.5 py-0.5 text-sm", tones[tone])}>{children}</span>;
@@ -111,7 +111,7 @@ export function EmptyState({ children }: { children: ReactNode }) {
 
 export function ReadOnlyNotice() {
   return (
-    <div className="mb-6 rounded-xl bg-warning-soft px-4 py-3 text-sm text-[#8a5a00]">
+    <div className="mb-6 rounded-control bg-warning-soft px-4 py-3 text-sm text-warning-ink">
       Te nastavitve lahko spreminja lastnik ali vodja salona.
     </div>
   );

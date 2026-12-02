@@ -12,12 +12,15 @@ export function BookingForm({
   serviceId,
   startAt,
   privacyNotice,
+  smsNotifications = false,
   changeTimeHref,
 }: {
   slug: string;
   serviceId: string;
   startAt: string;
   privacyNotice: string;
+  /** the salon sends SMS; otherwise confirmations and reminders go by e-mail only */
+  smsNotifications?: boolean;
   changeTimeHref: string;
 }) {
   const [state, action] = useActionState<PublicBookingFormState, FormData>(createBookingAction.bind(null, slug), {});
@@ -28,7 +31,7 @@ export function BookingForm({
 
   if (state.confirmed) {
     return (
-      <div className="rounded-2xl bg-accent-soft p-5 text-center" role="status">
+      <div className="rounded-card bg-accent-soft p-5 text-center" role="status">
         <CheckCircle2 className="mx-auto mb-2 size-8 text-accent" aria-hidden />
         <p className="text-lg font-semibold">Rezervacija je že potrjena.</p>
         <p className="mt-1 text-sm text-ink-muted">Povezavo za odpoved boste prejeli v potrditvenem sporočilu.</p>
@@ -57,18 +60,20 @@ export function BookingForm({
           <Input id="lastName" name="lastName" autoComplete="family-name" defaultValue={v.lastName} aria-invalid={!!fe.lastName} required />
         </Field>
       </div>
-      <Field label="Telefonska številka" htmlFor="phone" error={fe.phone} hint="Na to številko prejmete potrditev in opomnik.">
+      <Field label="Telefonska številka" htmlFor="phone" error={fe.phone}
+        hint={smsNotifications ? "Na to številko prejmete potrditev in opomnik (SMS)." : "Salon vas pokliče, če bi bilo treba termin spremeniti."}>
         <Input id="phone" name="phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="041 123 456"
           defaultValue={v.phone} aria-invalid={!!fe.phone} required />
       </Field>
-      <Field label="E-pošta (neobvezno)" htmlFor="email" error={fe.email}>
+      <Field label={smsNotifications ? "E-pošta (neobvezno)" : "E-pošta (priporočeno)"} htmlFor="email" error={fe.email}
+        hint={smsNotifications ? "Potrditev in opomnik prejmete tudi po e-pošti." : "Na e-pošto prejmete potrditev in opomnik pred terminom."}>
         <Input id="email" name="email" type="email" inputMode="email" autoComplete="email" defaultValue={v.email} aria-invalid={!!fe.email} />
       </Field>
       <Field label="Sporočilo za frizerja (neobvezno)" htmlFor="note" error={fe.note}>
         <Textarea id="note" name="note" rows={2} defaultValue={v.note} />
       </Field>
 
-      <div className="rounded-xl bg-canvas p-4 text-sm text-ink-muted">{privacyNotice}</div>
+      <div className="rounded-control bg-canvas p-4 text-sm text-ink-muted">{privacyNotice}</div>
       <label className="flex cursor-pointer items-start gap-3">
         <input type="checkbox" name="privacyAccepted" defaultChecked={v.privacyAccepted === "on"}
           aria-invalid={!!fe.privacyAccepted} className="mt-0.5 size-5 shrink-0 accent-[var(--color-accent)]" />

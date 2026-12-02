@@ -14,11 +14,11 @@ insert into tests.ctx select 'nRes', public.public_create_booking('salon-marko',
 insert into tests.ctx select 'nId', v::jsonb->>'id' from tests.ctx where k = 'nRes';
 reset role;
 
-select tests.ok((select count(*) = 3 and count(*) filter (where channel = 'email') = 1
-                   and count(*) filter (where template_key = 'reminder' and channel = 'sms' and scheduled_at > now()) = 1
+select tests.ok((select count(*) = 4 and count(*) filter (where channel = 'email') = 2
+                   and count(*) filter (where template_key = 'reminder' and scheduled_at > now()) = 2
                    and count(*) filter (where payload ? 'cancelToken') = 2
                  from public.notification_outbox where appointment_id = (select v::uuid from tests.ctx where k = 'nId')),
-  'booking queues SMS + e-mail confirmation (with token) and an SMS reminder (without token)');
+  'booking queues SMS + e-mail confirmation (with token) and SMS + e-mail reminders (without token)');
 
 -- ------------------------------------------------------------ channel filter + claim token
 set role service_role;

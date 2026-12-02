@@ -30,10 +30,10 @@ export default async function DashboardPage() {
     <div className="space-y-8">
       <header>
         <p className="text-ink-muted first-letter:uppercase">{formatLongDate(now, salon.timezone)}</p>
-        <h1 className="text-3xl font-semibold tracking-tight">Dober dan</h1>
+        <h1 className="text-[34px] font-bold leading-tight tracking-tight">Dober dan</h1>
       </header>
 
-      <section aria-label="Hitre akcije" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <section aria-label="Hitre akcije" className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>a]:h-auto [&>a]:min-h-14 [&>a]:px-3 [&>a]:py-2 [&>a]:text-[15px] [&>a]:leading-tight sm:[&>a]:text-lg">
         <LinkButton href={`${calendarHref({ view: "day", date: today })}&new=now`} size="lg"><CalendarPlus aria-hidden /> Nova rezervacija</LinkButton>
         <LinkButton href="/customers/new" size="lg" variant="secondary"><UserPlus aria-hidden /> Nova stranka</LinkButton>
         <LinkButton href="/settings/absences#blokada" size="lg" variant="secondary"><Lock aria-hidden /> Blokiraj termin</LinkButton>
@@ -43,8 +43,8 @@ export default async function DashboardPage() {
       <section aria-label="Povzetek dneva" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {stats.map(({ label, value, icon: Icon }) => (
           <Card key={label} className="p-4 sm:p-5">
-            <Icon className="mb-3 size-5 text-accent" aria-hidden />
-            <p className="text-2xl font-semibold tabular-nums">{value}</p>
+            <Icon className="mb-3 size-7 text-accent" strokeWidth={1.75} aria-hidden />
+            <p className="text-[28px] font-bold leading-tight tabular-nums">{value}</p>
             <p className="text-sm text-ink-muted">{label}</p>
           </Card>
         ))}
@@ -53,12 +53,15 @@ export default async function DashboardPage() {
       <Card>
         <CardTitle className="mb-4">Današnji termini</CardTitle>
         {appointments.length === 0 ? (
-          <p className="py-6 text-center text-ink-muted">Danes ni rezervacij.</p>
+          <div className="flex flex-col items-center gap-3 py-8 text-ink-muted">
+            <CalendarDays className="size-10 text-ink-muted/70" strokeWidth={1.5} aria-hidden />
+            <p>Danes ni rezervacij.</p>
+          </div>
         ) : (
           <ul className="divide-y divide-line">
             {appointments.map((a) => (
               <li key={a.id}>
-                <Link href={calendarHref({ view: "day", date: today, apptId: a.id })} className="flex items-center gap-4 py-3 hover:bg-canvas">
+                <Link href={calendarHref({ view: "day", date: today, apptId: a.id })} className="-mx-3 flex items-center gap-4 rounded-control px-3 py-3 hover:bg-canvas">
                   <span className="w-24 shrink-0 font-semibold tabular-nums">
                     {formatTime(a.startAt, salon.timezone)}
                     <span className="block text-sm font-normal text-ink-muted">do {formatTime(a.serviceEndAt, salon.timezone)}</span>

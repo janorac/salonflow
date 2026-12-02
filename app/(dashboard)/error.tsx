@@ -11,7 +11,7 @@ export default function DashboardError({ error, reset }: { error: Error & { dige
   }, [error]);
   return (
     <Card className="mx-auto mt-10 flex max-w-lg flex-col items-center py-12 text-center">
-      <span className="mb-4 flex size-14 items-center justify-center rounded-2xl bg-warning-soft text-[#8a5a00]">
+      <span className="mb-4 flex size-14 items-center justify-center rounded-card bg-warning-soft text-warning-ink">
         <AlertTriangle className="size-7" aria-hidden />
       </span>
       <h1 className="text-xl font-semibold">Nekaj je šlo narobe</h1>

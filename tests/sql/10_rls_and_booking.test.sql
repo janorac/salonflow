@@ -60,6 +60,10 @@ with x as (
 insert into tests.ctx select 'custB', id from x;
 reset role;
 
+-- salon A has paid SMS switched on by the platform operator (salon B keeps the default: e-mail only)
+update public.salon_settings set sms_enabled = true, sms_monthly_limit = 10000
+ where salon_id = (select v::uuid from tests.ctx where k = 'salonA');
+
 -- employee of salon A
 insert into public.salon_memberships (salon_id, user_id, role)
 values ((select v::uuid from tests.ctx where k = 'salonA'), 'cccccccc-0000-0000-0000-000000000003', 'employee');
@@ -185,8 +189,11 @@ select tests.ok((select count(*) from public.notification_outbox
   where appointment_id = (select v::uuid from tests.ctx where k = 'apptPub1') and template_key = 'reminder') = 1,
   'reminder scheduled');
 select tests.ok((select count(*) from public.notification_outbox o join public.customers c on c.phone_normalized = '+38641999999'
-  join public.appointments a on a.id = o.appointment_id and a.customer_id = c.id where o.channel = 'email') = 1,
+  join public.appointments a on a.id = o.appointment_id and a.customer_id = c.id where o.channel = 'email' and o.template_key = 'booking_confirmed') = 1,
   'e-mail notification queued when e-mail given');
+select tests.ok((select count(*) from public.notification_outbox o join public.customers c on c.phone_normalized = '+38641999999'
+  join public.appointments a on a.id = o.appointment_id and a.customer_id = c.id where o.channel = 'email' and o.template_key = 'reminder') = 1,
+  'e-mail reminder scheduled as well');
 
 -- ---------------------------------------------------------------- 6. cancellation frees the slot
 insert into tests.ctx select 'tokenPub1', o.payload->>'cancelToken' from public.notification_outbox o

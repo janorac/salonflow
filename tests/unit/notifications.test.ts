@@ -3,7 +3,7 @@ import { notificationSettings, providersFromEnv } from "@/lib/notifications/conf
 import { InfobipSmsProvider } from "@/lib/notifications/providers/infobip";
 import { ResendEmailProvider } from "@/lib/notifications/providers/resend";
 import { maskRecipient, redact } from "@/lib/notifications/redact";
-import { cancelUrl, formatAppointmentTime, renderEmail, renderSms, toGsmAscii } from "@/lib/notifications/templates";
+import { cancelUrl, formatAppointmentTime, renderEmail, renderSms, smsParts, toGsmAscii } from "@/lib/notifications/templates";
 import { ProviderError, type NotificationChannel, type OutboxRow, type Providers } from "@/lib/notifications/types";
 import { processOutbox, type OutboxStore } from "@/lib/notifications/worker";
 
@@ -240,11 +240,20 @@ describe("configuration", () => {
 });
 
 // ----------------------------------------------------------------- worker
-interface FakeRow extends OutboxRow { status: string; sentId?: string; error?: string }
+interface FakeRow extends OutboxRow { status: string; sentId?: string; error?: string; smsUnits?: number }
 
-function fakeStore(rows: FakeRow[]) {
+function fakeStore(rows: FakeRow[], smsLimit = Infinity) {
   const store: OutboxStore & { rows: FakeRow[]; claims: number } = {
     rows, claims: 0,
+    async reserveSms(id, token, parts) {
+      const r = rows.find((x) => x.id === id)!;
+      if (r.status !== "processing" || r.claim_token !== token) return false;
+      if (r.smsUnits) return true;
+      const used = rows.reduce((n, x) => n + (x.smsUnits ?? 0), 0);
+      if (used + parts > smsLimit) { r.status = "cancelled"; r.error = "sms_quota"; return false; }
+      r.smsUnits = parts;
+      return true;
+    },
     async claim(limit: number, channels: NotificationChannel[]) {
       store.claims++;
       const due = rows.filter((r) => (r.status === "pending" || r.status === "retry") && channels.includes(r.channel) && r.attempts < r.max_attempts).slice(0, limit);
@@ -414,5 +423,48 @@ describe("outbox worker", () => {
     expect(s.stoppedBy).toBe("time_budget");
     expect(s.sent).toBe(5);
     expect(store.rows.filter((r) => r.status === "pending")).toHaveLength(25);
+  });
+
+  it("SMS monthly limit in billing parts: over-limit SMS is never handed to the provider", async () => {
+    const rows = [row("q1", "sms"), row("q2", "sms"), row("q3", "sms")];
+    const store = fakeStore(rows, 4); // confirmation with link = 2 parts
+    const p = providers(async (n) => `sms-${n}`);
+    const s = await processOutbox({ store, providers: p, siteUrl: SITE });
+    expect(p.smsCalls).toHaveLength(2);
+    expect(s.sent).toBe(2);
+    expect(s.quota).toBe(1);
+    expect(rows.filter((r) => r.status === "cancelled")).toHaveLength(1);
+    expect(rows.reduce((n, r) => n + (r.smsUnits ?? 0), 0)).toBeLessThanOrEqual(4);
+  });
+
+  it("a retried SMS does not reserve its parts twice", async () => {
+    const rows = [row("r1", "sms")];
+    const store = fakeStore(rows, 2);
+    let first = true;
+    const p = providers(async () => { if (first) { first = false; throw new ProviderError("timeout", true); } return "ok"; });
+    await processOutbox({ store, providers: p, siteUrl: SITE });
+    rows[0].status = "pending"; // retry becomes due
+    await processOutbox({ store, providers: p, siteUrl: SITE });
+    expect(rows[0].status).toBe("sent");
+    expect(rows[0].smsUnits).toBe(2);
+  });
+});
+
+describe("smsParts", () => {
+  it("GSM-7 vs UCS-2 part counting", () => {
+    expect(smsParts("a".repeat(160))).toBe(1);
+    expect(smsParts("a".repeat(161))).toBe(2);
+    expect(smsParts("a".repeat(306))).toBe(2);
+    expect(smsParts("a".repeat(307))).toBe(3);
+    expect(smsParts("€".repeat(80))).toBe(1); // extension chars count twice: 160
+    expect(smsParts("€".repeat(81))).toBe(2);
+    expect(smsParts("č".repeat(70))).toBe(1);
+    expect(smsParts("č".repeat(71))).toBe(2);
+    expect(smsParts("č".repeat(134))).toBe(2);
+    expect(smsParts("č".repeat(135))).toBe(3);
+  });
+  it("a real confirmation with a link is 2 parts (matches the planning estimate)", () => {
+    const text = renderSms("booking_confirmed", payload, { siteUrl: SITE });
+    expect(smsParts(text)).toBeLessThanOrEqual(2);
   });
 });

@@ -8,7 +8,8 @@ import { CalendarGrid } from "@/components/calendar/calendar-grid";
 import { CalendarLive } from "@/components/calendar/calendar-live";
 import { LinkButton } from "@/components/ui/controls";
 import { listServices } from "@/lib/admin/services";
-import { requireSalon } from "@/lib/auth/session";
+import { listAppointmentNotifications } from "@/lib/admin/notifications";
+import { canManage, requireSalon } from "@/lib/auth/session";
 import { localDateOf } from "@/lib/availability";
 import { gridBounds, shiftDate, viewRange } from "@/lib/calendar";
 import { loadCalendar } from "@/lib/calendar/load";
@@ -52,6 +53,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
 
   const bounds = gridBounds(cal, days);
   const selected = p.apptId ? cal.appointments.find((a) => a.id === p.apptId) : undefined;
+  const notifications = selected && canManage(salon.role) ? await listAppointmentNotifications(supabase, selected.id) : [];
   const today = localDateOf(now.getTime(), salon.timezone);
   const panelOpen = Boolean(p.newAt || p.apptId);
 
@@ -77,6 +79,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         date={p.date}
         edit={Boolean(p.edit)}
         now={now}
+        notifications={notifications}
       />
     ) : (
       <PanelShell title="Termin ni najden" closeHref={calendarHref({ view: p.view, date: p.date })}>
@@ -89,21 +92,21 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-3xl font-semibold tracking-tight">Koledar</h1>
-          <div className="flex items-center rounded-xl border border-line bg-surface">
+          <h1 className="mr-2 text-[34px] font-bold leading-tight tracking-tight">Koledar</h1>
+          <div className="flex items-center rounded-control border border-line bg-surface">
             <Link href={calendarHref({ view: p.view, date: shiftDate(p.view, p.date, -1) })} scroll={false}
-              aria-label={p.view === "day" ? "Prejšnji dan" : "Prejšnji teden"} className="flex size-12 items-center justify-center rounded-l-xl hover:bg-canvas">
+              aria-label={p.view === "day" ? "Prejšnji dan" : "Prejšnji teden"} className="flex size-12 items-center justify-center rounded-l-control hover:bg-canvas">
               <ChevronLeft className="size-5" aria-hidden />
             </Link>
             <Link href={calendarHref({ view: p.view, date: today })} scroll={false} className="flex h-12 items-center border-x border-line px-4 text-sm font-medium hover:bg-canvas">
               Danes
             </Link>
             <Link href={calendarHref({ view: p.view, date: shiftDate(p.view, p.date, 1) })} scroll={false}
-              aria-label={p.view === "day" ? "Naslednji dan" : "Naslednji teden"} className="flex size-12 items-center justify-center rounded-r-xl hover:bg-canvas">
+              aria-label={p.view === "day" ? "Naslednji dan" : "Naslednji teden"} className="flex size-12 items-center justify-center rounded-r-control hover:bg-canvas">
               <ChevronRight className="size-5" aria-hidden />
             </Link>
           </div>
-          <div className="flex rounded-xl border border-line bg-surface p-1" role="group" aria-label="Pogled">
+          <div className="flex rounded-control border border-line bg-surface p-1" role="group" aria-label="Pogled">
             {(["day", "week"] as const).map((v) => (
               <Link key={v} href={calendarHref({ view: v, date: p.date })} scroll={false} aria-current={p.view === v ? "page" : undefined}
                 className={cn("flex h-10 items-center rounded-lg px-4 text-sm font-medium", p.view === v ? "bg-accent-soft text-accent" : "text-ink-muted hover:text-ink")}>
@@ -149,7 +152,7 @@ function Legend() {
       <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm border border-accent/40 bg-accent-soft" aria-hidden />Storitev</li>
       <li className="flex items-center gap-2"><span className="buffer-hatch inline-block h-3 w-5 rounded-sm border border-line text-accent" aria-hidden />Varnostni čas</li>
       <li className="flex items-center gap-2"><span className="blocked-hatch inline-block h-3 w-5 rounded-sm border border-line" aria-hidden />Blokirano / odsotnost</li>
-      <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm bg-[#f1efea]" aria-hidden />Izven delovnega časa</li>
+      <li className="flex items-center gap-2"><span className="inline-block h-3 w-5 rounded-sm bg-outside" aria-hidden />Izven delovnega časa</li>
     </ul>
   );
 }

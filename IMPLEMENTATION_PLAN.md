@@ -1,6 +1,6 @@
-# SalonFlow – načrt implementacije
+# Salončić – načrt implementacije
 
-Stanje: **2026-11-26** (po Fazi 7)
+Stanje: **2026-12-02** (Faza 8)
 
 | Faza | Vsebina | Stanje |
 |---|---|---|
@@ -9,10 +9,10 @@ Stanje: **2026-11-26** (po Fazi 7)
 | 5 (jedro) | `lib/availability` – algoritem prostih terminov + unit testi (DST, odmori, najava) | ✅ (vnaprej, ker je kritičen) |
 | 3 | Upravljanje salona: storitve (CRUD, deaktivacija, vrstni red), stranke (iskanje, zgodovina, posebne nastavitve, predlog trajanja), tedenski urnik s kopiranjem med dnevi, dopust/prazniki/posebni dnevi, blokade, nastavitve salona in naročanja | ✅ |
 | 4 | ✅ Koledar: dnevni/tedenski pogled, kartice (varnostni čas ločeno), klik na prost termin → rezervacija, podrobnosti, premik, odpoved, Realtime | ✅ |
-| 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. Izjema: `GET /api/admin/analytics` → Faza 8 | ✅ |
+| 5 | ✅ `lib/booking` (celoten življenjski cikel rezervacije), `lib/admin/*` (stranke, storitve, urnik, Pregled), Admin API `/api/admin/*` (glej `API.md`), enotna Zod validacija, 409/422 obravnava, idempotenca. `GET /api/admin/analytics` dodan v Fazi 8 | ✅ |
 | 6 | ✅ Javna stran `/book/[slug]` (3 koraki, mobilno), potrditvena/odpovedna stran `/book/manage?t=…`, `/api/public/*`, rate limiting v bazi, varna odpoved z žetonom, obvestilo o obdelavi podatkov. Uporablja **isti** `lib/availability` (način `public`) in iste SQL funkcije kot admin. Preverjeno lokalno; na pravem Supabase še ne | ✅ lokalno |
 | 7 | ✅ Outbox worker (Vercel Cron + takojšnje pošiljanje prek `after()`), žetoni prevzema, ponovitve z eksponentnim čakanjem, zastarela sporočila se ne pošljejo, SMS adapter (Infobip), e-poštni adapter (Resend), slovenske predloge (SMS + HTML/tekst). Glej `NOTIFICATIONS.md`. Preverjeno lokalno s posnemanimi ponudniki; pravi Infobip/Resend in pravi Supabase še nista preizkušena | ✅ lokalno |
-| 8 | ⏳ Korak 1 ✅: staging Supabase – migracije 1–8, primerjava sheme, Advisor, varnostni/RLS/outbox preizkus 45/46 (`STAGING_VERIFICATION.md`). Ostalo: Realtime na pravi aplikaciji, Vercel preview, indeksi FK, statistika, dashboard, mobilna optimizacija, GDPR izvoz/hramba, test s frizerjem | |
+| 8 | ⏳ ✅ staging (migracije 1–11), Vercel Preview, Realtime na pravem Supabase, sočasnost s pravimi hkratnimi zahtevami (`STAGING_VERIFICATION.md`). ✅ lokalno, čaka migraciji 12 in 13 na stagingu: statistika, GDPR izvoz/anonimizacija/hramba, indeksi FK; e-pošta kot privzeti kanal, e-poštni opomnik, »Dodaj v koledar« (.ics), SMS izbirno z mesečno mejo. ✅ Nova vizualna identiteta Salončić in centraliziran design system. Ostalo: test s frizerjem, pravi Resend/Infobip | |
 
 ## Testna pokritost obveznih scenarijev (§15)
 

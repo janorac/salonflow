@@ -1,12 +1,15 @@
-# SalonFlow – obvestila (Faza 7)
+# Salončić – obvestila
 
-Stanje: 2026-11-26. Opisuje dejansko implementacijo (`lib/notifications`, `app/api/cron/notifications`, migracija `20261126000008_notifications.sql`).
+Stanje: 2026-12-02. Opisuje dejansko implementacijo (`lib/notifications`, `app/api/cron/notifications`, migraciji `20261126000008_notifications.sql` in `20261202000013_email_first_notifications.sql`).
+
+**Od migracije 13: e-pošta je privzeti kanal, SMS je izbirna, plačljiva možnost z mesečno mejo.**
 
 ## Tok
 
 ```
 rezervacija / sprememba / odpoved (ena transakcija v PostgreSQL)
-   └─ _enqueue_notifications → notification_outbox (SMS vedno, e-pošta samo, če je naslov; opomnik = SMS)
+   └─ _enqueue_notifications → notification_outbox (e-pošta, če je naslov; SMS samo, če ga ima salon vklopljenega in je pod mesečno mejo;
+                                                  opomnik po vsakem uporabljenem kanalu)
         │
         ├─ takoj: kickOutbox() → Next.js after() → worker (največ 8 s)
         └─ vsako minuto: Vercel Cron → GET /api/cron/notifications (Bearer CRON_SECRET) → worker (40 s)
@@ -19,12 +22,24 @@ Napaka ponudnika nikoli ne vpliva na rezervacijo: sporočilo ostane v outboxu in
 
 ## Vrste obvestil
 
-| `template_key` | Kdaj | SMS | E-pošta | Povezava za odpoved |
-|---|---|---|---|---|
-| `booking_confirmed` | nova rezervacija (javna ali admin) | ✓ | če je naslov | ✓ |
-| `booking_rescheduled` | sprememba datuma/ure (če frizer izbere »obvesti«) | ✓ | če je naslov | ✓ (nov žeton) |
-| `booking_cancelled` | odpoved (stranka ali frizer z »obvesti«) | ✓ | če je naslov | – |
-| `reminder` | `reminder_hours_before` (privzeto 24 h) pred terminom | ✓ | – | – (telefon salona) |
+| `template_key` | Kdaj | E-pošta | SMS (če je vklopljen) | Povezava za odpoved | »Dodaj v koledar« |
+|---|---|---|---|---|---|
+| `booking_confirmed` | nova rezervacija (javna ali admin) | ✓ | ✓ | ✓ | ✓ (e-pošta) |
+| `booking_rescheduled` | sprememba datuma/ure (če frizer izbere »obvesti«) | ✓ | ✓ | ✓ (nov žeton) | ✓ (e-pošta) |
+| `booking_cancelled` | odpoved (stranka ali frizer z »obvesti«) | ✓ | ✓ | – | – |
+| `reminder` | `reminder_hours_before` (privzeto 24 h) pred terminom | ✓ | ✓ | – (telefon salona) | – |
+
+E-poštni naslov: iz profila stranke; če ga profil nima, pa ga je stranka vpisala v javni obrazec, se shrani **na termin** (`appointments.notify_email`) in velja za vsa obvestila tega termina. Profil se iz javnega obrazca nikoli ne spreminja (identiteta ni preverjena).
+
+### SMS – izbirno, brez nenadzorovanih stroškov
+- `salon_settings.sms_enabled` (privzeto `false`) in `sms_monthly_limit` (privzeto 0). **Salon ju ne more spremeniti** (pravice na stolpcih); vklopi ju upravljavec platforme, npr. ob nakupu paketa:
+  `update public.salon_settings set sms_enabled = true, sms_monthly_limit = 200 where salon_id = '…';`
+- Pred vsakim SMS (potrditev + opomnik se štejeta skupaj) se prešteje porabo salona v tekočem koledarskem mesecu (vsi SMS razen preklicanih); zaklep na salon prepreči, da bi vzporedne rezervacije presegle mejo. Nad mejo gre samo e-pošta.
+- Brez vklopljenega SMS in brez e-pošte stranka ne prejme ničesar – potrditvena stran to pove in ponudi »Dodaj v koledar«.
+- Predlog za predplačniške pakete (pozneje): tabela nakupov paketov → `sms_monthly_limit` (ali stanje paketa) se poveča ob plačilu; stanje nikoli ne gre pod nič, ker se SMS brez kvote ne ustvari.
+
+### Dodaj v koledar (.ics)
+`GET /api/public/bookings/ics?t=<žeton>` – isti žeton kot povezava za ogled/odpoved; datoteka vsebuje storitev, salon, naslov, telefon salona in povezavo, nobenih osebnih podatkov. Časi v UTC, stalen UID na termin (ponoven uvoz posodobi isti vnos), opomnik 2 h prej v koledarju. Povezava je na potrditveni strani in v e-poštni potrditvi/spremembi.
 
 Pravila:
 - Opomnik se **ne načrtuje**, če je čas opomnika že mimo ali manj kot 30 min v prihodnosti (stranka je pravkar prejela potrditev). Ob pošiljanju se opomnik prekliče, če je do termina manj kot 30 min.

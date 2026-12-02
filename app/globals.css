@@ -1,24 +1,75 @@
 @import "tailwindcss";
 
-/* SalonFlow design tokens: calm neutrals + one accent. */
+/*
+ * Salončić – design system (EDINO mesto za barve, pisavo, zaobljenost in sence).
+ *
+ * Komponente uporabljajo samo pomenske žetone spodaj (bg-accent, text-ink-muted, border-line,
+ * rounded-card, shadow-card …), nikoli surovih barv. Za novo barvno shemo spremenite vrednosti
+ * v tem bloku – aplikacija, koledar in javno naročanje se prilagodijo sami.
+ * Barve v e-poštnih sporočilih in themeColor: lib/design/tokens.ts (test preveri, da se ujemata).
+ */
 @theme {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  /* --- pisava: sistemska (SF Pro na Apple napravah, Segoe UI na Windows, Roboto na Androidu) --- */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
 
-  --color-canvas: #f7f6f3;
-  --color-surface: #ffffff;
-  --color-ink: #1c1b19;
-  --color-ink-muted: #6b6862;
-  --color-line: #e6e3dd;
+  /* --- blagovna barva: burgundy --- */
+  --color-brand-50: #fbf1f4;
+  --color-brand-100: #f6e0e7;
+  --color-brand-200: #ecbfcd;
+  --color-brand-300: #dc8ea7;
+  --color-brand-400: #c4587b;
+  --color-brand-500: #a92c55;
+  --color-brand-600: #941b44;
+  --color-brand-700: #7d1238;
+  --color-brand-800: #650e2d;
+  --color-brand-900: #4e0b23;
+  --color-brand-950: #2f0614;
 
-  --color-accent: #1f6f5c;
-  --color-accent-hover: #185a4b;
-  --color-accent-soft: #e4f1ec;
+  /* --- pomenski žetoni --- */
+  --color-canvas: #f5f5f7; /* ozadje vsebine */
+  --color-surface: #ffffff; /* kartice, obrazci */
+  --color-surface-muted: #fafafb;
+  --color-ink: #1d1d1f; /* besedilo */
+  --color-ink-muted: #6e6e73;
+  --color-line: #e5e5ea; /* tanke obrobe */
+  --color-line-strong: #d2d2d7;
 
-  --color-danger: #b42318;
-  --color-danger-soft: #fdecea;
+  --color-accent: var(--color-brand-600); /* glavni gumbi, poudarki */
+  --color-accent-hover: var(--color-brand-700);
+  --color-accent-strong: var(--color-brand-800);
+  --color-accent-soft: var(--color-brand-50);
+  --color-accent-ink: #ffffff; /* besedilo na accent */
+
+  --color-sidebar-from: #560d23; /* leva navigacija (gradient od zgoraj navzdol) */
+  --color-sidebar-to: #8a2446;
+  --color-sidebar-ink: #ffffff;
+
+  --color-danger: #c4161c;
+  --color-danger-soft: #fdecec;
+  --color-warning: #c98a00; /* obroba, pika */
+  --color-warning-ink: #8a5a00; /* besedilo */
   --color-warning-soft: #fff6e0;
+  --color-success: #1d7a46;
+  --color-success-soft: #e7f5ec;
 
-  --radius-card: 1rem;
+  --color-outside: #efeff3; /* izven delovnega časa v koledarju */
+  --color-blocked: #e9e9ee; /* blokiran čas */
+
+  /* --- oblika --- */
+  --radius-card: 1.25rem;
+  --radius-control: 0.875rem;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.04), 0 10px 28px -16px rgb(0 0 0 / 0.12);
+  --shadow-raised: 0 2px 6px rgb(0 0 0 / 0.06), 0 18px 40px -18px rgb(0 0 0 / 0.22);
+  --shadow-accent: 0 8px 20px -8px color-mix(in oklab, var(--color-brand-700) 70%, transparent);
+}
+
+/* --radius-card / --radius-control / --shadow-* above generate rounded-card, rounded-control, shadow-card … */
+@utility bg-sidebar {
+  background-image: linear-gradient(180deg, var(--color-sidebar-from) 0%, var(--color-sidebar-to) 100%);
+}
+@utility bg-accent-gradient {
+  background-image: linear-gradient(180deg, var(--color-brand-500) 0%, var(--color-brand-700) 100%);
 }
 
 html {
@@ -28,11 +79,16 @@ html {
 body {
   background: var(--color-canvas);
   color: var(--color-ink);
+  font-feature-settings: "kern", "liga", "tnum" 0;
 }
 
 :focus-visible {
-  outline: 3px solid color-mix(in oklab, var(--color-accent) 45%, transparent);
+  outline: 3px solid color-mix(in oklab, var(--color-accent) 40%, transparent);
   outline-offset: 2px;
+}
+
+::selection {
+  background: var(--color-brand-100);
 }
 
 /* "Varnostni čas" (buffer) – visually separate from the service time */
@@ -46,10 +102,19 @@ body {
 
 /* blocked time / absence */
 .blocked-hatch {
-  background-color: #efede8;
+  background-color: var(--color-blocked);
   background-image: repeating-linear-gradient(
     45deg,
-    rgb(0 0 0 / 0.05) 0 6px,
+    rgb(0 0 0 / 0.045) 0 6px,
     transparent 6px 12px
   );
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

@@ -1,5 +1,5 @@
 import { errorMessage, logEvent, maskRecipient } from "./redact";
-import { renderForRow } from "./templates";
+import { renderForRow, smsParts } from "./templates";
 import { ProviderError, type EmailMessage, type NotificationChannel, type OutboxRow, type Providers, type SmsMessage } from "./types";
 
 /** Database side of the outbox (service_role RPCs). Kept as an interface for tests. */
@@ -7,6 +7,8 @@ export interface OutboxStore {
   claim(limit: number, channels: NotificationChannel[], lockSeconds: number): Promise<OutboxRow[]>;
   markSent(id: string, claimToken: string, providerMessageId: string): Promise<boolean>;
   markFailed(id: string, claimToken: string, error: string, retryable: boolean, retryAfterSeconds?: number): Promise<"retry" | "failed" | "lost">;
+  /** Reserve the SMS parts from the salon's monthly quota (once per row). false = over quota / SMS off: the row is cancelled, do not send. */
+  reserveSms(id: string, claimToken: string, parts: number): Promise<boolean>;
 }
 
 /** Minimal shape of the supabase client used here (avoids importing server-only code into tests). */
@@ -25,6 +27,8 @@ export function supabaseOutboxStore(client: RpcClient): OutboxStore {
       call<OutboxRow[]>("claim_notifications", { p_limit: limit, p_channels: channels, p_lock_seconds: lockSeconds }).then((r) => r ?? []),
     markSent: (id, claimToken, providerMessageId) =>
       call<boolean>("mark_notification_sent", { p_id: id, p_claim_token: claimToken, p_provider_message_id: providerMessageId }),
+    reserveSms: (id, claimToken, parts) =>
+      call<boolean>("reserve_sms_units", { p_id: id, p_claim_token: claimToken, p_units: parts }),
     markFailed: (id, claimToken, error, retryable, retryAfterSeconds) =>
       call<"retry" | "failed" | "lost">("mark_notification_failed", {
         p_id: id, p_claim_token: claimToken, p_error: error, p_retryable: retryable, p_retry_after_seconds: retryAfterSeconds ?? null,
@@ -55,6 +59,8 @@ export interface WorkerSummary {
   retry: number;
   failed: number;
   lost: number;
+  /** SMS not sent because the monthly limit was reached or SMS was switched off */
+  quota: number;
   channels: NotificationChannel[];
   stoppedBy: "empty" | "time_budget" | "no_providers";
 }
@@ -67,7 +73,7 @@ export async function processOutbox(opts: WorkerOptions): Promise<WorkerSummary>
   const lockSeconds = opts.lockSeconds ?? 300;
   const concurrency = Math.max(1, opts.concurrency ?? 4);
   const channels = (["sms", "email"] as const).filter((c) => opts.providers[c]);
-  const summary: WorkerSummary = { claimed: 0, sent: 0, alreadyAccepted: 0, retry: 0, failed: 0, lost: 0, channels: [...channels], stoppedBy: "empty" };
+  const summary: WorkerSummary = { claimed: 0, sent: 0, alreadyAccepted: 0, retry: 0, failed: 0, lost: 0, quota: 0, channels: [...channels], stoppedBy: "empty" };
 
   if (channels.length === 0) {
     summary.stoppedBy = "no_providers";
@@ -102,6 +108,23 @@ async function processRow(row: OutboxRow, opts: WorkerOptions, summary: WorkerSu
   } catch (err) {
     await fail(row, opts, summary, log, `predloga: ${errorMessage(err)}`, false);
     return;
+  }
+
+  if (row.channel === "sms") {
+    // hard monthly limit, counted in billing parts, checked right before the provider call
+    const parts = smsParts((message as SmsMessage).text);
+    let reserved: boolean;
+    try {
+      reserved = await opts.store.reserveSms(row.id, row.claim_token, parts);
+    } catch (err) {
+      await fail(row, opts, summary, log, `sms_quota: ${errorMessage(err)}`, true);
+      return;
+    }
+    if (!reserved) {
+      summary.quota++;
+      logEvent("warn", "outbox_sms_quota", { ...log, parts });
+      return;
+    }
   }
 
   const ctx = { idempotencyKey: row.id, attempt: row.attempts };
