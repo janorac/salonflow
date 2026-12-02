@@ -96,9 +96,32 @@ Preverjeno:
 
 Testna SMS obvestila (lažne številke) so bila ročno preklicana (`cancelled`).
 
+## 4c. Migraciji 12 in 13 – statistika, GDPR, e-pošta najprej (2026-12-02)
+
+**Izvedba** po odobritvi, samo `salonflow-staging`. Kontrolne vsote obstoječih podatkov (brez novih stolpcev) pred in po enake. Povrnitvi `supabase/rollback/20261202000012_*_down.sql` in `…13_*_down.sql` lokalno preizkušeni (povrnitev + ponovna izvedba).
+
+**Pravice:** salon ne more spremeniti `sms_enabled` / `sms_monthly_limit` (stolpčne pravice), `payload` obvestil ni berljiv, notranje funkcije (`_anonymize_customer`, `_enqueue_notifications`, `reserve_sms_units`, `record_delivery_event`, `apply_data_retention`) za `anon`/`authenticated` nedosegljive.
+
+**`tests/staging/verify_analytics_gdpr.sql`** (ena transakcija, razveljavljena): **36 ok, 0 FAIL**, po preizkusu 0 testnih salonov/uporabnikov. Pokriva: meja meseca (23:00 zadnji dan / 00:15 prvi dan, Europe/Ljubljana), prehod na zimski čas 24./25. 10., končna cena obiska kot prihodek, prihodnja rezervacija **ni** prihodek, vsote po dnevih in storitvah = skupaj, employee / salon B / anon zavrnjeni, izvoz popoln in brez žetonov, anonimizacija zavrnjena ob prihodnjem terminu, po anonimizaciji v nobeni javni tabeli ni osebnih podatkov (vključno z vsebino obvestil in revizijskim dnevnikom), zgodovina in statistika ostaneta, rezervacija na anonimiziran profil → SF422, `anonymized_at` ni zapisljiv, hramba v načinu dry-run ne spremeni ničesar, salon ne more vklopiti SMS, `authenticated` ne more zagnati hrambe.
+
+**Na Previewu (vgrajen brskalnik):**
+
+| Scenarij | Rezultat |
+|---|---|
+| Izvoz podatkov stranke (GDPR) | 200, `attachment; podatki-testna-stranka-2026-12-02.json`, `no-store`, 1 termin, 2 obvestili, brez žetona za odpoved ✅ |
+| Javna rezervacija **brez e-pošte, SMS izklopljen** (telefon 375×812) | 201, potrditev »Potrditve po e-pošti ne boste prejeli – termin si dodajte v koledar.«, v outboxu **0 vrstic** (nič ni poslano ali čakajoče) ✅ |
+| »Dodaj v koledar« (.ics) | 200, `text/calendar`, UTC čas, stabilen UID, opomnik −2 h; vrstice ≤ 75 oktetov, CRLF, razčleni ga knjižnica `icalendar` (Python) ✅ — uvoz v Apple/Google/Outlook še ni preverjen |
+| **Anonimizacija hkrati z novo javno rezervacijo iste številke** (prava sočasnost: transakcija anonimizira profil in drži zaklep 8 s, POST iz brskalnika 4 s po začetku) | POST je čakal 5,4 s, nato 201; rezervacija je vezana na **nov** profil (ime, telefon), anonimiziran profil ostane brez osebnih podatkov ✅ |
+| Hramba podatkov – dry-run kot `service_role` | `{dryRun: true, vse 0}`, nič spremenjeno ✅ |
+| Realtime | »Povezujem …« → »V živo« v nekaj sekundah ✅ |
+
+**Advisor po migracijah:** Performance – samo INFO »unused index« (16 novih indeksov, baza je skoraj prazna). Security – 24 × WARN SECURITY DEFINER za `authenticated` (namerno, vsaka funkcija preveri članstvo/vlogo), 1 INFO `rate_limit_buckets` brez politik (namerno, dostop le prek strežnika), WARN »Leaked password protection« izklopljen (nastavitev Auth, zahteva Pro).
+
+**Posnetki zaslonov:** `docs/screenshots/` (računalnik 1440×900, tablica 768×1024, telefon 375×812).
+
 ## 5. Naslednji koraki
 
 1. ~~Vercel preview~~, ~~prijava, onboarding, koledar z Realtime, javno naročanje~~ – opravljeno (4b).
-2. Dodati indekse za tuje ključe (Advisor).
-3. E-pošta kot privzeti kanal, SMS izbirno po salonu (sklop 3); Resend preizkus.
+2. ~~Dodati indekse za tuje ključe (Advisor)~~ – migracija 12.
+3. ~~E-pošta kot privzeti kanal, SMS izbirno po salonu~~ – migracija 13; **Resend preizkus čaka konfiguracijo** (`RESEND_SETUP.md`).
 4. Pred pilotom: ponovno vklopiti »Confirm email« + lasten SMTP, ločen pilotni projekt, pobrisati testne salone na stagingu.

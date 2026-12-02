@@ -1,6 +1,6 @@
 # Salončić – pripravljenost za pilotno uporabo
 
-Stanje: **2026-12-02**, različica `main` @ zadnji commit. Dokument se posodobi po vsakem preverjanju na stagingu.
+Stanje: **2026-12-02 19:15**, različica `main`/`staging` (Preview `salonflow-git-staging-yani-ed6e.vercel.app`). Dokument se posodobi po vsakem preverjanju na stagingu.
 
 > Lokalni testi ne dokazujejo produkcijske varnosti. Kar je označeno »lokalno«, še ni preverjeno na pravem Supabase/Vercel.
 
@@ -11,14 +11,14 @@ Stanje: **2026-12-02**, različica `main` @ zadnji commit. Dokument se posodobi 
 | Rezervacije (algoritem, dvojne rezervacije, sočasnost) | 🟢 pripravljeno | preverjeno lokalno in na stagingu s pravimi hkratnimi zahtevami |
 | Frizerjev vsakdan (koledar, stranke, storitve, urnik) | 🟢 pripravljeno | preverjeno na Previewu |
 | Javno naročanje | 🟢 pripravljeno | preverjeno na Previewu (telefon) |
-| Statistika, GDPR, hramba | 🟡 lokalno | čaka migraciji 12 in 13 na stagingu |
-| Nova vizualna identiteta | 🟡 lokalno | čaka pregled na Previewu (po migracijah) |
+| Statistika, GDPR, hramba | 🟢 preverjeno na stagingu | 36/36, prava sočasnost anonimizacija ↔ rezervacija; hramba le dry-run |
+| Nova vizualna identiteta | 🟢 preverjeno na Previewu | računalnik, tablica, telefon; posnetki v `docs/screenshots/` |
 | E-poštna obvestila | 🔴 ni konfigurirano | Resend ni nastavljen (navodila: `RESEND_SETUP.md`) |
 | SMS | ⚪ izklopljeno | namerno; plačljivo, vklop po odobritvi |
 | Varnostne kopije | 🟡 pripravljeno, ni vklopljeno | skrivnosti v GitHubu (`BACKUP_RESTORE.md`) |
 | Spremljanje delovanja | 🟡 osnovno | `/api/health` + logi Vercel; zunanji monitor ni nastavljen |
 
-**Skupna ocena:** pilot z enim frizerjem je izvedljiv, ko so zaprte točke v razdelku »Naloge za vas« (najmanj: migraciji 12/13, Resend, varnostne kopije, ločen pilotni projekt). Trenutno: **ni še pripravljeno**.
+**Skupna ocena:** programsko je različica pripravljena za pilot z enim frizerjem. Manjkajo zunanje nastavitve: Resend (brez njega stranke ne dobijo nobenega obvestila), varnostne kopije, ločen pilotni projekt, domena. Trenutno: **ni še pripravljeno za pravega frizerja** – ocena ≈ 1–2 dni vašega dela za nastavitve, nato preizkus e-pošte.
 
 ## Implementirane funkcionalnosti
 
@@ -54,7 +54,8 @@ Stanje: **2026-12-02**, različica `main` @ zadnji commit. Dokument se posodobi 
 | Varnostna kopija → obnova | ✅ enake kontrolne vsote | lokalno |
 | Staging: migracije 1–11, RLS/outbox 45/46 (+ Realtime preverjen pozneje) | ✅ | `STAGING_VERIFICATION.md` |
 | Staging: dvojna rezervacija (hkratni HTTP), sprememba urnika med rezervacijo (javno in admin), Realtime | ✅ | `STAGING_VERIFICATION.md` 4b |
-| Staging: migraciji 12 in 13 | ⏳ čaka izvedbo | |
+| Staging: migraciji 12 in 13 (36/36), anonimizacija hkrati z rezervacijo, rezervacija brez e-pošte (0 obvestil), izvoz, .ics, hramba dry-run | ✅ | `STAGING_VERIFICATION.md` 4c |
+| Dejanska dostava e-pošte, .ics v Apple/Google/Outlook | ⏳ čaka Resend | |
 
 Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempotenčni ključ → 1 termin; 4 workerji → vsako obvestilo enkrat; sprememba urnika med rezervacijo → SF412; anonimizacija med rezervacijo (obe smeri); omejevalnik pod obremenitvijo.
 
@@ -68,11 +69,20 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 6. Upravljanje članov salona (vabila, vloge) ni implementirano.
 7. Ni davčne blagajne ali izdajanja računov – Salončić ni blagajniški sistem.
 8. Obvestila po e-pošti brez lastne domene ne delujejo (Resend zahteva potrjeno domeno).
-9. Vercel Hobby (če je to vaš paket) ne dovoli cron opravila vsako minuto in ni namenjen komercialni rabi – glej stroške.
+9. Telefonska številka se shrani tako, kot jo vpiše stranka (prikaz npr. »040000201«); normalizirana oblika se uporablja za iskanje in pošiljanje.
+10. Glava koledarja na telefonu zavzame precej višine (uporabno, a ne optimalno).
+11. Vercel Hobby (če je to vaš paket) ne dovoli cron opravila vsako minuto in ni namenjen komercialni rabi – glej stroške.
+
+## Infrastruktura
+
+- **Cron:** `vercel.json` ima dnevna urnika (obvestila 05:17 UTC, vzdrževanje 02:43 UTC) – združljivo s paketom Hobby. Potrditve, spremembe in odpovedi gredo takoj; **opomnik 24 h prej pa z dnevnim cronom ni točen**. Pred pilotom: Vercel Pro in urnik `* * * * *` (ali `*/5`), ali razporejevalnik v Supabase (`pg_cron` + `pg_net`, zahteva migracijo in vašo odobritev).
+- **Produkcija:** namestitve veje `main` v okolju Production nimajo spremenljivk in baze – stran ne deluje, a tudi ne more poškodovati podatkov. Pred prvo produkcijsko bazo je treba izvesti vse migracije 1–13 v vrstnem redu, nato šele nastaviti spremenljivke (koda zahteva migracijo 13).
+- **Varnostne kopije:** `scripts/db-backup.sh` / `db-restore.sh` + GitHub Action (vsako noč, šifrirano, 14 dni); obnova lokalno preizkušena. Ni vklopljeno, dokler ne nastavite skrivnosti.
+- **Napake in spremljanje:** logi Vercel, `/api/health` (200/503) za zunanji monitor; obvestila z napako vidna pri terminu.
 
 ## Odprta varnostna vprašanja
 
-1. Supabase Advisor (staging, 2026-12-02): 20 opozoril »SECURITY DEFINER funkcijo lahko kliče prijavljen uporabnik« – namerno (vsaka preveri vlogo), 1 INFO (`rate_limit_buckets` brez politik – namerno), **»Leaked password protection« izklopljen** – vklopite v Supabase → Authentication → (na voljo na paketu Pro).
+1. Supabase Advisor (staging, 2026-12-02, po migracijah 12/13): 24 opozoril »SECURITY DEFINER funkcijo lahko kliče prijavljen uporabnik« – namerno (vsaka preveri vlogo), 1 INFO (`rate_limit_buckets` brez politik – namerno), **»Leaked password protection« izklopljen** – vklopite v Supabase → Authentication → (na voljo na paketu Pro).
 2. Potrditev e-pošte ob registraciji je na stagingu izklopljena – za pilot jo vklopite in nastavite lasten SMTP (Resend).
 3. Vercel Preview je zaščiten; produkcijska domena še ne obstaja.
 4. Pogodbe o obdelavi podatkov (DPA) z Resend, Supabase, Vercel (in Infobip, če SMS) – podpis/sprejem.
@@ -93,7 +103,7 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 
 ## Potrebne zunanje konfiguracije
 
-- [ ] Supabase: migraciji 12 in 13 na stagingu (odobreno – potrebna vaša potrditev v pozivu).
+- [x] Supabase: migraciji 12 in 13 na stagingu.
 - [ ] Ločen pilotni Supabase projekt (ločena odobritev) + Auth URL/Redirect URLs + potrditev e-pošte.
 - [ ] Resend: domena, DNS, API ključ, webhook (`RESEND_SETUP.md`).
 - [ ] Vercel: `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET`, `NEXT_PUBLIC_SITE_URL`, `NOTIFICATIONS_SEND_IMMEDIATELY`; za produkcijo vse spremenljivke tudi v okolju Production; `RETENTION_MODE` ostane `dry-run`, dokler ne potrdite.
@@ -103,12 +113,13 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 
 ## Naloge za vas osebno
 
-1. Potrdite poziv Supabase za migraciji 12 in 13 (ko sem pri delu).
+1. ~~Migraciji 12 in 13~~ – opravljeno.
 2. Kupite/izberite domeno in nastavite Resend po `RESEND_SETUP.md`.
-3. Preverite paket Vercel (Settings → Billing); za komercialno rabo Pro.
+3. Preverite paket Vercel (Settings → Billing); za komercialno rabo in točne opomnike Pro. Odločite: Vercel Pro (cron na minuto) **ali** razporejevalnik v Supabase (nova migracija).
 4. Odločitev: Supabase Pro ali lastne kopije za pilot; vklop zaščite pred uhajanjem gesel.
 5. Nastavite skrivnosti za varnostne kopije v GitHubu in enkrat izvedite vajo obnove.
 6. Sprejmite DPA pri ponudnikih; pripravite pogodbo/pogoje uporabe za pilotni salon.
 7. Odobritev ločenega pilotnega projekta in prenos (brez testnih salonov).
-8. Izberite pilotnega frizerja in skupaj preizkusite scenarije (seznam v `IMPLEMENTATION_PLAN.md`, sklop 4).
-9. Ko odobrite: vklop dejanske hrambe (`RETENTION_MODE=apply`) in, po želji, SMS paketa.
+8. Po nastavitvi Resend: rezervirajte termin na svoj e-naslov in uvozite .ics v Apple, Google in Outlook koledar (to lahko preverite samo vi).
+9. Izberite pilotnega frizerja in skupaj preizkusite scenarije (seznam v `IMPLEMENTATION_PLAN.md`, sklop 4).
+10. Ko odobrite: vklop dejanske hrambe (`RETENTION_MODE=apply`) in, po želji, SMS paketa.

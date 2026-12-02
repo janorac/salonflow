@@ -84,7 +84,7 @@ Ni še: spremembe vlog (upravljanje članov ne obstaja).
 3. Blokado je mogoče ustvariti čez obstoječo rezervacijo (namerno – z opozorilom); neposreden INSERT/UPDATE v `blocked_times` mimo `admin_add_blocked_time` ne zaklene vrstice frizerja (invariante to ne krši, ker so prekrivanja blokad z rezervacijami dovoljena).
 4. Upravljanje članov in vlog ter audit sprememb vlog ne obstaja.
 5. Monitoring, backup (PITR) in pogodba o obdelavi (DPA) z Infobip in Resend niso urejeni. Resend: preverite lokacijo obdelave podatkov (EU) pred produkcijo.
-6. Obvestila so »vsaj enkrat«: pri SMS je v redkih primerih mogoča podvojitev (glej `NOTIFICATIONS.md`). Poročila o dostavi (webhook) niso implementirana.
+6. Obvestila so »vsaj enkrat«: pri SMS je v redkih primerih mogoča podvojitev (glej `NOTIFICATIONS.md`). Poročila o dostavi: Resend webhook s preverjanjem podpisa Svix; za SMS niso implementirana.
 
 ## Pred produkcijo (kontrolni seznam)
 
