@@ -21,7 +21,7 @@ function confirmationText(n: { email: boolean; sms: boolean } | undefined): stri
   if (n?.email && n.sms) return "Potrditev smo poslali na vašo e-pošto in v sporočilu SMS. Pred terminom vas opomnimo.";
   if (n?.email) return "Potrditev smo poslali na vašo e-pošto. Pred terminom vas opomnimo po e-pošti.";
   if (n?.sms) return "Potrditev boste prejeli v sporočilu SMS. Pred terminom vas opomnimo.";
-  return "Shranite to stran ali dodajte termin v koledar – potrditve po e-pošti ne boste prejeli.";
+  return "Potrditve po e-pošti ne boste prejeli – termin si dodajte v koledar.";
 }
 
 function Box({ children }: { children: React.ReactNode }) {

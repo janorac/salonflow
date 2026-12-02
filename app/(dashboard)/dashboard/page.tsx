@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarCheck, CalendarDays, CalendarPlus, Clock, Euro, Hourglass, Lock, UserPlus, XCircle } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarDays, CalendarPlus, Clock, Euro, Hourglass, Lock, Package, UserPlus, XCircle } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Badge, LinkButton } from "@/components/ui/controls";
 import { getDashboard } from "@/lib/admin/dashboard";
@@ -30,7 +30,7 @@ export default async function DashboardPage() {
     <div className="space-y-8">
       <header>
         <p className="text-ink-muted first-letter:uppercase">{formatLongDate(now, salon.timezone)}</p>
-        <h1 className="text-[34px] font-bold leading-tight tracking-tight">Dober dan</h1>
+        <h1 className="text-page-title">Dober dan</h1>
       </header>
 
       <section aria-label="Hitre akcije" className="grid grid-cols-2 gap-3 lg:grid-cols-4 [&>a]:h-auto [&>a]:min-h-14 [&>a]:px-3 [&>a]:py-2 [&>a]:text-[15px] [&>a]:leading-tight sm:[&>a]:text-lg">
@@ -81,6 +81,12 @@ export default async function DashboardPage() {
           </ul>
         )}
       </Card>
+
+      {/* the bottom bar on phones has room for five items: Statistika and Izdelki are reached from here */}
+      <nav aria-label="Več" className="grid grid-cols-2 gap-3 lg:hidden">
+        <LinkButton href="/analytics" variant="secondary"><BarChart3 aria-hidden /> Statistika</LinkButton>
+        <LinkButton href="/products" variant="secondary"><Package aria-hidden /> Izdelki</LinkButton>
+      </nav>
     </div>
   );
 }

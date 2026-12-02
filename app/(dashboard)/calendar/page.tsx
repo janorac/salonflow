@@ -92,7 +92,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="mr-2 text-[34px] font-bold leading-tight tracking-tight">Koledar</h1>
+          <h1 className="mr-2 text-page-title">Koledar</h1>
           <div className="flex items-center rounded-control border border-line bg-surface">
             <Link href={calendarHref({ view: p.view, date: shiftDate(p.view, p.date, -1) })} scroll={false}
               aria-label={p.view === "day" ? "Prejšnji dan" : "Prejšnji teden"} className="flex size-12 items-center justify-center rounded-l-control hover:bg-canvas">

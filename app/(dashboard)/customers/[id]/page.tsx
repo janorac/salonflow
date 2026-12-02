@@ -113,8 +113,9 @@ export default async function CustomerPage({ params }: PageProps<"/customers/[id
       <Card>
         <CardTitle>Zgodovina</CardTitle>
         <p className="mt-1 text-sm text-ink-muted">
-          {pluralSl(totalAppointments ?? 0, ["rezervacija", "rezervaciji", "rezervacije", "rezervacij"])} skupaj · med zadnjimi 20{" "}
+          {pluralSl(totalAppointments ?? 0, ["rezervacija", "rezervaciji", "rezervacije", "rezervacij"])} skupaj ·{" "}
           {pluralSl(completed, ["zaključen obisk", "zaključena obiska", "zaključeni obiski", "zaključenih obiskov"])}
+          {(totalAppointments ?? 0) > 20 ? " · prikazanih je zadnjih 20" : ""}
         </p>
         {rows.length === 0 ? (
           <EmptyState>Stranka še nima rezervacij.</EmptyState>
