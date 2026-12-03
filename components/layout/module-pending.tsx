@@ -2,9 +2,8 @@ import type { LucideIcon } from "lucide-react";
 import { Card } from "@/components/ui/card";
 
 /** Honest empty state for modules scheduled in a later development phase. */
-export function ModulePending({ title, phase, description, icon: Icon }: {
+export function ModulePending({ title, description, icon: Icon }: {
   title: string;
-  phase: number;
   description: string;
   icon: LucideIcon;
 }) {
@@ -16,7 +15,7 @@ export function ModulePending({ title, phase, description, icon: Icon }: {
           <Icon className="size-7" aria-hidden />
         </span>
         <p className="max-w-md text-ink-muted">{description}</p>
-        <p className="mt-3 text-sm text-ink-muted">V razvoju – faza {phase}.</p>
+        <span className="mt-4 rounded-full bg-canvas px-3 py-1 text-sm font-medium text-ink-muted">Kmalu</span>
       </Card>
     </div>
   );

@@ -3,7 +3,8 @@ import Link from "next/link";
 import { BarChart3, CalendarCheck, CalendarDays, CalendarPlus, Clock, Euro, Hourglass, Lock, Package, UserPlus, XCircle } from "lucide-react";
 import { Card, CardTitle } from "@/components/ui/card";
 import { Badge, LinkButton } from "@/components/ui/controls";
-import { getDashboard } from "@/lib/admin/dashboard";
+import { SetupChecklist } from "@/components/dashboard/setup-checklist";
+import { getDashboard, getSetupProgress } from "@/lib/admin/dashboard";
 import { getAdminContext } from "@/lib/admin/session";
 import { calendarHref } from "@/lib/calendar/params";
 import { formatDuration, formatLongDate, formatPrice, formatTime, STATUS_LABELS } from "@/lib/utils/format";
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Pregled" };
 export default async function DashboardPage() {
   const ctx = await getAdminContext();
   const now = new Date();
-  const result = await getDashboard(ctx, now);
+  const [result, setup] = await Promise.all([getDashboard(ctx, now), getSetupProgress(ctx)]);
   if (!result.ok) throw new Error(result.error.message);
   const { date: today, appointments, visitCount, cancelledCount, nextAppointment: next, freeMinutesLeft: freeLeft, revenueCents: revenue } = result.data;
   const salon = { timezone: ctx.timezone };
@@ -39,6 +40,8 @@ export default async function DashboardPage() {
         <LinkButton href="/settings/absences#blokada" size="lg" variant="secondary"><Lock aria-hidden /> Blokiraj termin</LinkButton>
         <LinkButton href="/calendar" size="lg" variant="secondary"><CalendarDays aria-hidden /> Prikaži koledar</LinkButton>
       </section>
+
+      <SetupChecklist progress={setup} newBookingHref={`${calendarHref({ view: "day", date: today })}&new=now`} />
 
       <section aria-label="Povzetek dneva" className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {stats.map(({ label, value, icon: Icon }) => (
