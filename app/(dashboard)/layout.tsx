@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import { LogOut } from "lucide-react";
-import { Logo, LogoMark } from "@/components/brand/logo";
+import { Logo, LogoGlyph } from "@/components/brand/logo";
 import { BottomNav, BottomNavList, SideNav, SideNavList } from "@/components/layout/app-nav";
 import { requireSalon } from "@/lib/auth/session";
 import { signOut } from "../(auth)/login/actions";
@@ -30,7 +30,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-dvh lg:grid lg:grid-cols-[280px_1fr] lg:bg-[linear-gradient(to_right,var(--color-sidebar-to)_280px,transparent_280px)]">
       <aside className="hidden bg-sidebar text-sidebar-ink lg:sticky lg:top-0 lg:flex lg:h-dvh lg:flex-col lg:px-4 lg:pb-5 lg:pt-7">
         <div className="mb-8 px-2">
-          <Logo size={56} tone="light" />
+          <Logo size={56} tone="light" glyph />
           <p className="mt-3 truncate pl-1 text-sm text-sidebar-ink/70">
             <Suspense fallback={<span className="inline-block h-4 w-28 rounded bg-white/15" />}>
               <SalonName />
@@ -53,7 +53,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
       <div className="min-w-0">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 bg-sidebar px-4 text-sidebar-ink lg:hidden">
           <span className="flex min-w-0 items-center gap-3">
-            <LogoMark size={34} />
+            <LogoGlyph size={34} />
             <span className="min-w-0">
               <span className="block text-[15px] font-semibold leading-tight">Salončić</span>
               <span className="block truncate text-xs text-sidebar-ink/75">

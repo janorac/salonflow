@@ -30,6 +30,8 @@ Stanje: **2026-12-02 19:15**, različica `main`/`staging` (Preview `salonflow-gi
 - Urnik: tedenski delovni čas z več intervali, kopiranje dni, urnik po dnevih (po meri / ne delam), dopusti in prazniki, blokade.
 - Statistika: obiski, prihodek (samo zaključeni obiski, končna cena), odpovedi, neprihodi, spletne rezervacije, nove stranke, povprečno dejansko trajanje, po storitvah, najbolj redne stranke; obdobja v časovnem pasu salona.
 - Nastavitve: profil salona, pravila naročanja, javna povezava, obvestila (stanje e-pošte in SMS, poraba), hramba podatkov.
+- Videz: 7 barvnih tem aplikacije (Bordo, Grafit, Polnočna modra, Petrolej, Gozdna zelena, Kava, Slivova), na napravo; javna stran in e-pošta ostaneta v barvah Salončića.
+- Prva uporaba: »Prvi koraki« na Pregledu (storitve, delovni čas, prva rezervacija, povezava), namestitev na namizje (Chrome/Edge).
 
 **Stranka (brez računa)**
 - Javna stran `/book/<salon>`: storitev → dan → prost termin → podatki → takojšnja potrditev; obvestilo o obdelavi podatkov; odpoved prek povezave; »Dodaj v koledar« (.ics).
@@ -120,6 +122,7 @@ Sočasnost, ki jo pokrivajo testi: 10 hkratnih rezervacij → 1; isti idempoten�
 5. ~~Skrivnosti v GitHubu in vaja obnove~~ – opravljeno 2026-12-02.
 6. Sprejmite DPA pri ponudnikih; pripravite pogodbo/pogoje uporabe za pilotni salon.
 7. Odobritev ločenega pilotnega projekta in prenos (brez testnih salonov).
-8. Po nastavitvi Resend: rezervirajte termin na svoj e-naslov in uvozite .ics v Apple, Google in Outlook koledar (to lahko preverite samo vi).
-9. Izberite pilotnega frizerja in skupaj preizkusite scenarije (seznam v `IMPLEMENTATION_PLAN.md`, sklop 4).
-10. Ko odobrite: vklop dejanske hrambe (`RETENTION_MODE=apply`) in, po želji, SMS paketa.
+8. Pred vklopom Resend na stagingu prekličem čakajoča testna obvestila (da testne stranke ne dobijo starih potrditev).
+9. Po nastavitvi Resend: rezervirajte termin na svoj e-naslov in uvozite .ics v Apple, Google in Outlook koledar (to lahko preverite samo vi).
+10. Izberite pilotnega frizerja in skupaj preizkusite scenarije (seznam v `IMPLEMENTATION_PLAN.md`, sklop 4).
+11. Ko odobrite: vklop dejanske hrambe (`RETENTION_MODE=apply`) in, po želji, SMS paketa.
