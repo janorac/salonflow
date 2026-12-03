@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { themeBootScript } from "@/lib/design/themes";
 import { BRAND } from "@/lib/design/tokens";
 import "./globals.css";
 
@@ -15,7 +16,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="sl" className="h-full antialiased">
+    // data-theme is set before paint by the boot script (per-device colour theme), hence the warning suppression.
+    <html lang="sl" className="h-full antialiased" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: themeBootScript() }} />
+      </head>
       <body className="min-h-full font-sans text-[17px] leading-relaxed">{children}</body>
     </html>
   );

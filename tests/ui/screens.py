@@ -30,7 +30,7 @@ def check(cond, msg):
 
 pages = ["/dashboard", "/services", "/services/new", "/customers", "/customers?q=ana",
          "/customers/c0000000-0000-4000-8000-000000000001", "/customers/new",
-         "/settings", "/settings/schedule", "/settings/plan", "/settings/absences",
+         "/settings", "/settings/schedule", "/settings/plan", "/settings/absences", "/settings/appearance",
          "/calendar", "/calendar?view=week", "/calendar?new=now"]
 
 with sync_playwright() as p:
@@ -312,6 +312,23 @@ with sync_playwright() as p:
     page.goto(base + "/calendar?view=week", wait_until="networkidle")
     check(page.locator("[data-testid^=day-column-]").count() == 7, "week view has 7 day columns on desktop")
     page.screenshot(path=f"{out}/desktop_calendar_week.png", full_page=True)
+
+    # 6b. colour theme: per device, applied before paint, never on the public booking page
+    page.goto(base + "/settings/appearance", wait_until="networkidle")
+    check(page.locator("input[name=theme]").count() == 7, "appearance offers 7 colour themes")
+    page.get_by_text("Polnočna modra", exact=True).click()
+    check(page.evaluate("() => document.documentElement.dataset.theme") == "navy" and page.is_visible("text=Shranjeno na tej napravi."),
+          "theme applied immediately and confirmed")
+    page.goto(base + "/dashboard", wait_until="networkidle")
+    sidebar = page.evaluate("() => getComputedStyle(document.querySelector('.bg-sidebar')).backgroundImage")
+    check(page.evaluate("() => document.documentElement.dataset.theme") == "navy" and "rgb(24, 44, 87)" in sidebar,
+          f"theme kept after reload, sidebar recoloured ({sidebar[:60]})")
+    page.goto(base + "/book/frizerstvo-marko", wait_until="networkidle")
+    check(page.evaluate("() => document.documentElement.dataset.theme") is None, "public booking page ignores the hairdresser's theme")
+    page.goto(base + "/settings/appearance", wait_until="networkidle")
+    page.screenshot(path=f"{out}/desktop_settings_appearance.png", full_page=True)
+    page.get_by_text("Bordo", exact=True).click()
+    check(page.evaluate("() => document.documentElement.dataset.theme") is None, "back to the default theme")
     ctx.close()
 
     # 7. phones: week as agenda list, day grid usable
