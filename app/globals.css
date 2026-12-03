@@ -64,6 +64,99 @@
   --shadow-accent: 0 8px 20px -8px color-mix(in oklab, var(--color-brand-700) 70%, transparent);
 }
 
+/* THEMES:BEGIN – generated from lib/design/themes.ts (npx tsx scripts/themes-css.ts); Bordo is the default above */
+html[data-theme="graphite"] {
+  --color-brand-50: #ebebec;
+  --color-brand-100: #dddedf;
+  --color-brand-200: #cbcdd0;
+  --color-brand-300: #a5a9ae;
+  --color-brand-400: #7d828a;
+  --color-brand-500: #5e636c;
+  --color-brand-600: #4f535b;
+  --color-brand-700: #41454c;
+  --color-brand-800: #34373c;
+  --color-brand-900: #272a2e;
+  --color-brand-950: #16181b;
+  --color-sidebar-from: #2b2e33;
+  --color-sidebar-to: #4d5057;
+}
+html[data-theme="navy"] {
+  --color-brand-50: #f1f4fa;
+  --color-brand-100: #e0e7f5;
+  --color-brand-200: #bfceea;
+  --color-brand-300: #90a9da;
+  --color-brand-400: #5f80c4;
+  --color-brand-500: #3d5fab;
+  --color-brand-600: #2f4f96;
+  --color-brand-700: #25417f;
+  --color-brand-800: #1d3466;
+  --color-brand-900: #15274f;
+  --color-brand-950: #0b1730;
+  --color-sidebar-from: #182c57;
+  --color-sidebar-to: #314d8b;
+}
+html[data-theme="teal"] {
+  --color-brand-50: #f0f5f7;
+  --color-brand-100: #dce9ec;
+  --color-brand-200: #b8d3d9;
+  --color-brand-300: #81b2be;
+  --color-brand-400: #428e9e;
+  --color-brand-500: #006f81;
+  --color-brand-600: #055e6d;
+  --color-brand-700: #024e5b;
+  --color-brand-800: #023e49;
+  --color-brand-900: #023038;
+  --color-brand-950: #011c22;
+  --color-sidebar-from: #02343e;
+  --color-sidebar-to: #055a69;
+}
+html[data-theme="forest"] {
+  --color-brand-50: #f1f5f3;
+  --color-brand-100: #e0e9e3;
+  --color-brand-200: #c0d3c7;
+  --color-brand-300: #90b29d;
+  --color-brand-400: #5e8e72;
+  --color-brand-500: #387052;
+  --color-brand-600: #296043;
+  --color-brand-700: #205037;
+  --color-brand-800: #19402b;
+  --color-brand-900: #123120;
+  --color-brand-950: #091c12;
+  --color-sidebar-from: #153624;
+  --color-sidebar-to: #2d5b42;
+}
+html[data-theme="mocha"] {
+  --color-brand-50: #f7f3f1;
+  --color-brand-100: #ede5e0;
+  --color-brand-200: #d9cac1;
+  --color-brand-300: #bea292;
+  --color-brand-400: #9e7862;
+  --color-brand-500: #815840;
+  --color-brand-600: #6f4932;
+  --color-brand-700: #5d3c28;
+  --color-brand-800: #4a2f1f;
+  --color-brand-900: #392417;
+  --color-brand-950: #22140c;
+  --color-sidebar-from: #3f281a;
+  --color-sidebar-to: #694833;
+}
+html[data-theme="plum"] {
+  --color-brand-50: #f7f2f7;
+  --color-brand-100: #ede3ee;
+  --color-brand-200: #dac5dd;
+  --color-brand-300: #be9ac4;
+  --color-brand-400: #9e6ca6;
+  --color-brand-500: #814a8a;
+  --color-brand-600: #6f3b78;
+  --color-brand-700: #5d2f64;
+  --color-brand-800: #4b2551;
+  --color-brand-900: #3a1c3e;
+  --color-brand-950: #220f25;
+  --color-sidebar-from: #3f1f44;
+  --color-sidebar-to: #693c71;
+}
+/* THEMES:END */
+
 /* --radius-card / --radius-control / --shadow-* above generate rounded-card, rounded-control, shadow-card … */
 /* typography scale (one place) */
 @utility text-page-title {

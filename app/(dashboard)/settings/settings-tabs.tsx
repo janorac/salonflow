@@ -8,6 +8,7 @@ const TABS = [
   { href: "/settings/schedule", label: "Delovni čas" },
   { href: "/settings/plan", label: "Urnik po dnevih" },
   { href: "/settings/absences", label: "Odsotnosti" },
+  { href: "/settings/appearance", label: "Videz" },
 ];
 
 export function SettingsTabs() {
