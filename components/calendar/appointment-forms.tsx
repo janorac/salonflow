@@ -11,7 +11,7 @@ import {
   type CustomerOption,
 } from "@/app/(dashboard)/calendar/actions";
 import { Button } from "@/components/ui/button";
-import { Select, Textarea } from "@/components/ui/controls";
+import { LinkButton, Select, Textarea } from "@/components/ui/controls";
 import { Field, FormMessage, Input } from "@/components/ui/form";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { TimeSelect } from "@/components/ui/time-select";
@@ -172,7 +172,12 @@ export function NewAppointmentForm({
   const fe = state.fieldErrors ?? {};
 
   if (services.length === 0) {
-    return <p className="text-ink-muted">Najprej dodajte vsaj eno aktivno storitev.</p>;
+    return (
+      <div className="space-y-4">
+        <p className="text-ink-muted">Za rezervacijo potrebujete vsaj eno storitev (npr. Moško striženje, 30 min).</p>
+        <LinkButton href="/services/new" size="lg">Dodaj storitev</LinkButton>
+      </div>
+    );
   }
 
   return (

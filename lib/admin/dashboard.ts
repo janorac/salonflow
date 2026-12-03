@@ -39,3 +39,21 @@ export async function getDashboard(ctx: AdminContext, now = new Date()): Promise
   if (error || !data) return failure(fromDbError(error));
   return success(summarizeDay(data as CalendarData, today, now));
 }
+
+/** First-run checklist on "Pregled": hidden once the salon has a service and its first booking. */
+export interface SetupProgress {
+  hasServices: boolean;
+  hasAppointments: boolean;
+}
+
+export async function getSetupProgress(ctx: AdminContext): Promise<SetupProgress> {
+  const [services, appointments] = await Promise.all([
+    ctx.supabase.from("services").select("id", { count: "exact", head: true }).eq("salon_id", ctx.salonId).eq("is_active", true),
+    ctx.supabase.from("appointments").select("id", { count: "exact", head: true }).eq("salon_id", ctx.salonId),
+  ]);
+  // On a read error assume "done": the checklist is a hint and must never block the dashboard.
+  return {
+    hasServices: services.error ? true : (services.count ?? 0) > 0,
+    hasAppointments: appointments.error ? true : (appointments.count ?? 0) > 0,
+  };
+}
